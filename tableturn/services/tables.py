@@ -1,5 +1,5 @@
-"""The floor. A table's state is derived on read from its current seating — `seated` while the party is at
-it, `uncleared` once they have left and nobody has wiped it, `free` otherwise. There is no stored state flag."""
+"""The floor. A table's state is derived on read from its current seating — `assigned`, `seated`, `uncleared`,
+or `free`. There is no stored state flag."""
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -28,6 +28,15 @@ def describe(session: Session, table: DiningTable, clock: Clock, seating_map: di
 
     seating = seating_map.get(table.current_seating_id) if seating_map is not None else session.get(Seating, table.current_seating_id)
     party_id, seating_id = party_public(seating.party_id), seating_public(seating.id)
+    if seating.seated_at is None:
+        return TableOut(
+            no=table.no,
+            seats=table.seats,
+            section=table.section,
+            state="assigned",
+            party_id=party_id,
+            seating_id=seating_id,
+        )
     if seating.left_at is None:
         return TableOut(
             no=table.no,
@@ -55,8 +64,6 @@ def list_tables(
     state: TableState | None,
     clock: Clock,
 ) -> FloorOut:
-    """The filters arrive already checked against their enums (the router types them), so `free` counts the free
-    tables among those listed."""
     branch = get_branch(session, branch_code)
     rows = session.scalars(select(DiningTable).where(DiningTable.branch_id == branch.id).order_by(DiningTable.no)).all()
     seating_ids = [t.current_seating_id for t in rows if t.current_seating_id is not None]

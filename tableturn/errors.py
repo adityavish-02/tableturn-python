@@ -7,22 +7,22 @@ responses; services raise, the handler maps.
 
 
 class DomainError(Exception):
-  status: int = 400
-  type: str = "/errors/domain"
-  title: str = "Refused"
+    status: int = 400
+    type: str = "/errors/domain"
+    title: str = "Refused"
 
-  def __init__(self,detail: str, **extra):
-    super().__init__(detail)
-    self.detail = detail
-    self.extra = extra
+    def __init__(self, detail: str, **extra):
+        super().__init__(detail)
+        self.detail = detail
+        self.extra = extra
 
 
 class NoSuchBranch(DomainError):
-  status, type, title = 404, "/errors/no-such-branch", "No such branch"
+    status, type, title = 404, "/errors/no-such-branch", "No such branch"
 
 
 class NoSuchTable(DomainError):
-  status, type, title = 404, "/errors/no-such-table", "No such table"
+    status, type, title = 404, "/errors/no-such-table", "No such table"
 
 
 class NoSuchParty(DomainError):
@@ -59,16 +59,25 @@ class AlreadyLeft(DomainError):
 
 
 class NotLeftYet(DomainError):
-    status, type, title = 409, "/errors/not-left-yet", "The party has not left yet"   
+    status, type, title = 409, "/errors/not-left-yet", "The party has not left yet"
 
 
 class AlreadyCleared(DomainError):
     status, type, title = 409, "/errors/already-cleared", "The table has already been cleared"
 
-    
-# (status, type, title) of the errors the framework raises rather than a service: 422 for a body that fails validation
-# and 400 for a query parameter that does ("filter values outside the enum are 400"), 404/405 for a path or
-# a method the app does not serve (every error is problem+json), and the one 500 for anything unexpected.
+
+class NotSeatedYet(DomainError):
+    status, type, title = 409, "/errors/not-seated-yet", "The party has not been seated yet"
+
+
+class InvalidTransition(DomainError):
+    status, type, title = 409, "/errors/invalid-transition", "That transition is not allowed in the current state"
+
+
+class ConcurrentModification(DomainError):
+    status, type, title = 409, "/errors/concurrent-modification", "That record was updated by someone else; please retry"
+
+
 VALIDATION_BODY = (422, "/errors/validation", "The request body is not valid")
 VALIDATION_QUERY = (400, "/errors/validation", "Invalid filter value")
 INTERNAL = (500, "/errors/internal", "Something went wrong")

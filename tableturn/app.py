@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from .db import init_db, make_engine, make_sessionmaker
 from .handlers import INTERNAL_RESPONSE, VALIDATION_RESPONSE, install_handlers
 from .logging_config import configure_logging, request_id_var
-from .routers import parties, seatings, tables, waitlist
+from .routers import analytics, events, guest, parties, seatings, tables, waitlist
 from .routers import settings as settings_router
 from .services.seed import seed
 from .settings import Settings
@@ -26,8 +26,11 @@ STATIC = Path(__file__).parent / "static"
 TAGS = [
     {"name": "tables", "description": "The floor — 22 tables and their derived state"},
     {"name": "waitlist", "description": "A party joins the list and is quoted a wait"},
-    {"name": "seatings", "description": "Seat, leave, clear — the table turns"},
-    {"name": "parties", "description": "Parties on tonight's list and their append-only history"},
+    {"name": "seatings", "description": "Assign, seat, leave, clear — the table turns"},
+    {"name": "parties", "description": "Parties on tonight's list, edits, queue removals, and history"},
+    {"name": "guest", "description": "Guest self-service wait lookup by party code"},
+    {"name": "events", "description": "Filterable, paginated append-only audit log"},
+    {"name": "analytics", "description": "Manager dashboard metrics and busiest hours"},
     {"name": "settings", "description": "The rules in force, and health"},
 ]
 
@@ -37,10 +40,7 @@ _SAFE_RID = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 
 
 def honest_openapi(app: FastAPI):
-    """Every endpoint declares its error responses: the spec lists what each operation can really answer.
-    FastAPI's stock 422 (HTTPValidationError, application/json) is removed where there is no body to fail — a query
-    parameter that fails is the 400 validation problem the router documents — and replaced by the app's own
-    problem+json where there is one; every operation gains the one 500 the handler gives."""
+    """Every endpoint declares its error responses: the spec lists what each operation can really answer."""
 
     def openapi() -> dict:
         if app.openapi_schema:
@@ -80,7 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         init_db(engine)
         with app.state.sessionmaker() as session:
-            seed(session, settings.seed_dir)
+            seed(session, settings.seed_dir, settings)
         log.info(
             "ready host=%s port=%s database=%s default_quote_minutes=%s small_party_upgrade=%s",
             settings.host,
@@ -92,7 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         engine.dispose()
 
-    app = FastAPI(title="TableTurn", version="0.1.0", lifespan=lifespan, openapi_tags=TAGS, description=DESCRIPTION)
+    app = FastAPI(title="TableTurn", version="0.2.0", lifespan=lifespan, openapi_tags=TAGS, description=DESCRIPTION)
     app.state.settings = settings
     app.state.engine = engine
     app.state.sessionmaker = make_sessionmaker(engine)
@@ -127,7 +127,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request_id_var.reset(token)
 
     install_handlers(app)
-    for r in (tables.router, waitlist.router, seatings.router, parties.router, settings_router.router):
+    for r in (
+        tables.router,
+        waitlist.router,
+        seatings.router,
+        parties.router,
+        guest.router,
+        events.router,
+        analytics.router,
+        settings_router.router,
+    ):
         app.include_router(r)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
