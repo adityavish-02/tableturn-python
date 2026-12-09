@@ -126,3 +126,14 @@ def test_readme_builds_runs_and_walks_one_party():
     joined = "\n".join(curls)
     order = [joined.find(needle) for needle in ("/waitlist", "/parties/W001", "/seatings ", "/leave", "/clear")]
     assert -1 not in order and order == sorted(order), "join → quote → seat → leave → clear, in that order"
+
+
+def test_start_entrypoint_runs_alembic_migrations(tmp_path):
+    from sqlalchemy import create_engine, inspect
+
+    from tableturn.start import run_migrations
+
+    db = (tmp_path / "start-test.db").as_posix()
+    run_migrations(database_url=f"sqlite:///{db}")
+    tables = set(inspect(create_engine(f"sqlite:///{db}")).get_table_names())
+    assert {"branches", "tables", "parties", "seatings", "events", "users", "alembic_version"} <= tables

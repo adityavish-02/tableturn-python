@@ -4,6 +4,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
+    dockerCommand: python -m tableturn.start
     healthCheckPath: /ready
     envVars:
       - key: ENVIRONMENT
