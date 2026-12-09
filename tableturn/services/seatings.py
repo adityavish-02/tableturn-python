@@ -1,7 +1,10 @@
 """Assign a table, seat a party, let it leave, clear the table.
 Every refusal is raised here, never in a route; every change and its event are one atomic transaction
 protected by optimistic concurrency checks on DiningTable.version and Party.version."""
-from sqlalchemy import select, update
+
+from typing import Any, cast
+
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.orm import Session
 
 from ..clock import Clock, minutes_between
@@ -51,8 +54,6 @@ def _seating(session: Session, branch: Branch, public_id: str) -> Seating:
 
 
 def check_upgrade(session: Session, party: Party, table: DiningTable, upgrade_mode: str) -> None:
-    """A party may take a table with more seats than covers only as the setting allows — by default, only
-    when no waiting party with more covers than this one could be seated at that table."""
     if table.seats <= party.covers or upgrade_mode == "always":
         return
     if upgrade_mode == "never":
@@ -91,6 +92,7 @@ def _validate_can_take_table(
         raise AlreadySeated(f"{party_public(party.id)} is already seated (state {party.state})")
     if table.current_seating_id is not None:
         current = session.get(Seating, table.current_seating_id)
+        assert current is not None
         if current.seated_at is None:
             raise TableNotCleared(f"{table.no} is already assigned to {party_public(current.party_id)}")
         if current.left_at is None:
@@ -110,26 +112,32 @@ def _claim_table_and_party(
     new_party_state: str,
     waited_minutes: int | None,
 ) -> None:
-    t_res = session.execute(
-        update(DiningTable)
-        .where(
-            DiningTable.id == table.id,
-            DiningTable.version == table.version,
-            DiningTable.current_seating_id.is_(None),
-        )
-        .values(current_seating_id=seating_id, version=table.version + 1)
+    t_res = cast(
+        CursorResult[Any],
+        session.execute(
+            update(DiningTable)
+            .where(
+                DiningTable.id == table.id,
+                DiningTable.version == table.version,
+                DiningTable.current_seating_id.is_(None),
+            )
+            .values(current_seating_id=seating_id, version=table.version + 1)
+        ),
     )
     if t_res.rowcount != 1:
         session.rollback()
         raise ConcurrentModification(f"Table {table.no} was modified concurrently; please retry")
 
-    p_values: dict[str, object] = {"state": new_party_state, "version": party.version + 1}
+    p_values: dict[str, Any] = {"state": new_party_state, "version": party.version + 1}
     if waited_minutes is not None:
         p_values["waited_minutes"] = waited_minutes
-    p_res = session.execute(
-        update(Party)
-        .where(Party.id == party.id, Party.version == party.version, Party.state == "waiting")
-        .values(**p_values)
+    p_res = cast(
+        CursorResult[Any],
+        session.execute(
+            update(Party)
+            .where(Party.id == party.id, Party.version == party.version, Party.state == "waiting")
+            .values(**p_values)
+        ),
     )
     if p_res.rowcount != 1:
         session.rollback()
@@ -173,9 +181,11 @@ def confirm_seat(
     if seating.cleared_at is not None:
         raise InvalidTransition(f"{seating_public_id} was already cancelled or cleared")
     party = session.get(Party, seating.party_id)
+    assert party is not None
     if party.state != "assigned":
         raise InvalidTransition(f"{party_public(party.id)} cannot be seated from state {party.state}")
     table = session.get(DiningTable, seating.table_id)
+    assert table is not None
     now = clock.now()
     waited = minutes_between(party.joined_at, now)
     seating.seated_at = now
@@ -239,6 +249,7 @@ def leave(session: Session, branch: Branch, seating_public_id: str, clock: Clock
     now = clock.now()
     seating.left_at = now
     party = session.get(Party, seating.party_id)
+    assert party is not None
     party.state = "left"
     party.version += 1
     events.record(session, branch, seating.party_id, "left", now, seating_id=seating.id, actor=actor)
@@ -260,16 +271,21 @@ def clear(
         raise AlreadyCleared(f"{seating_public_id} was cleared at {seating.cleared_at:%H:%M}")
     now = clock.now()
     table = session.get(DiningTable, seating.table_id)
+    assert table is not None
+    assert seating.seated_at is not None
     turn = minutes_between(seating.seated_at, seating.left_at)
 
-    t_res = session.execute(
-        update(DiningTable)
-        .where(
-            DiningTable.id == table.id,
-            DiningTable.version == table.version,
-            DiningTable.current_seating_id == seating.id,
-        )
-        .values(current_seating_id=None, cleared_at=now, version=table.version + 1)
+    t_res = cast(
+        CursorResult[Any],
+        session.execute(
+            update(DiningTable)
+            .where(
+                DiningTable.id == table.id,
+                DiningTable.version == table.version,
+                DiningTable.current_seating_id == seating.id,
+            )
+            .values(current_seating_id=None, cleared_at=now, version=table.version + 1)
+        ),
     )
     if t_res.rowcount != 1:
         session.rollback()
@@ -278,6 +294,7 @@ def clear(
     seating.cleared_at = now
     seating.turn_minutes = turn
     party = session.get(Party, seating.party_id)
+    assert party is not None
     party.state = "cleared"
     party.version += 1
     events.record(

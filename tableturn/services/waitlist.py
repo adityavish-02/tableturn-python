@@ -1,5 +1,6 @@
 """A party joins the list. Position is computed at insert; the quote is stamped from the clock; the join
 and the quote are written as events in the same transaction."""
+
 import secrets
 
 from sqlalchemy import func, select
@@ -42,7 +43,9 @@ def join(
     cfg = get_config(session, branch, settings)
     now = clock.now()
     waiting = session.scalar(
-        select(func.count()).select_from(Party).where(Party.branch_id == branch.id, Party.state.in_(["waiting", "assigned"]))
+        select(func.count())
+        .select_from(Party)
+        .where(Party.branch_id == branch.id, Party.state.in_(["waiting", "assigned"]))
     )
     party = Party(
         branch_id=branch.id,

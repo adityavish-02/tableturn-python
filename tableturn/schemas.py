@@ -1,7 +1,8 @@
 """Request and response models. Every response goes through one of these; bodies use Field constraints.
 Optional fields are left out of the answer when they have no value (the routes serialise with exclude_none), so a free
 table carries no party and a waiting party no table."""
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
@@ -14,10 +15,10 @@ Upgrade = Literal["never", "when_nobody_larger_waits", "always"]
 
 
 def _iso_z(dt: datetime) -> str:
-    """SQLite hands naive datetimes back; everything the app stores is UTC, so a naive value is UTC, never local time."""
+    """SQLite hands naive datetimes back; everything stored is UTC, never local time."""
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 UtcZ = Annotated[datetime, PlainSerializer(_iso_z, return_type=str)]
@@ -101,6 +102,7 @@ class PartyPatchIn(BaseModel):
 
 class EventOut(BaseModel):
     """One timeline row. Every fact an event can carry is declared; each kind carries only its own."""
+
     model_config = ConfigDict(extra="forbid")
     at: UtcZ
     kind: EventKind
@@ -231,3 +233,61 @@ class SettingsPatchIn(BaseModel):
 
 class HealthOut(BaseModel):
     status: Literal["ok"]
+
+
+Role = Literal["host", "staff", "manager"]
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str = Field(min_length=10)
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    role: Role
+    is_active: bool
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+    user: UserOut
+
+
+class UserCreateIn(BaseModel):
+    username: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9_.-]+$")
+    display_name: str = Field(min_length=1, max_length=80)
+    role: Role
+    password: str = Field(min_length=8, max_length=128)
+
+
+class UserPatchIn(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=80)
+    role: Role | None = None
+    is_active: bool | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class UserListOut(BaseModel):
+    users: list[UserOut]
+
+
+class PublicSummaryOut(BaseModel):
+    branch: str
+    total_tables: int
+    free_tables: int
+    in_use_tables: int
+
+
+class ReadyOut(BaseModel):
+    status: Literal["ready"]
+    database: Literal["ok"]

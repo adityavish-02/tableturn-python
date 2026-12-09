@@ -1,38 +1,77 @@
+"""Engine, sessions, and dialect-aware append-only event triggers for SQLite and PostgreSQL."""
 
-"""Engine and sessions. SQLite; the schema is created at start-up. The request-scoped session
-dependency lives in routers/__init__.py, so this module imports nothing from FastAPI."""
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Base
 
-# The events table is append-only. These triggers make the database refuse an UPDATE or DELETE,
-# so immutability is enforced, not assumed.
-EVENT_TRIGGERS = [
-    ("CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events "
-     "BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;"),
-    ("CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events "
-     "BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;"),
+SQLITE_EVENT_TRIGGERS = [
+    (
+        "CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events "
+        "BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;"
+    ),
+    (
+        "CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events "
+        "BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;"
+    ),
+]
+
+POSTGRES_EVENT_TRIGGERS = [
+    """
+    CREATE OR REPLACE FUNCTION prevent_events_mutation() RETURNS trigger AS $$
+    BEGIN
+        RAISE EXCEPTION 'events are append-only';
+    END;
+    $$ LANGUAGE plpgsql;
+    """,
+    "DROP TRIGGER IF EXISTS events_no_update ON events;",
+    (
+        "CREATE TRIGGER events_no_update BEFORE UPDATE ON events "
+        "FOR EACH ROW EXECUTE FUNCTION prevent_events_mutation();"
+    ),
+    "DROP TRIGGER IF EXISTS events_no_delete ON events;",
+    (
+        "CREATE TRIGGER events_no_delete BEFORE DELETE ON events "
+        "FOR EACH ROW EXECUTE FUNCTION prevent_events_mutation();"
+    ),
 ]
 
 
+def normalize_database_url(database_url: str) -> str:
+    if database_url.startswith("postgres://"):
+        return "postgresql+psycopg://" + database_url[len("postgres://") :]
+    if database_url.startswith("postgresql://") and "+psycopg" not in database_url:
+        return "postgresql+psycopg://" + database_url[len("postgresql://") :]
+    return database_url
+
+
 def make_engine(database_url: str) -> Engine:
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    engine = create_engine(database_url, connect_args=connect_args)
-    if database_url.startswith("sqlite"):
+    normalized = normalize_database_url(database_url)
+    connect_args = {"check_same_thread": False} if normalized.startswith("sqlite") else {}
+    engine = create_engine(normalized, connect_args=connect_args, pool_pre_ping=True)
+    if normalized.startswith("sqlite"):
+
         @event.listens_for(engine, "connect")
         def _fk_on(dbapi_conn, _record):
             dbapi_conn.execute("PRAGMA foreign_keys=ON")
+
     return engine
+
+
+def install_event_triggers(conn: Connection, dialect_name: str) -> None:
+    if dialect_name == "sqlite":
+        for ddl in SQLITE_EVENT_TRIGGERS:
+            conn.execute(text(ddl))
+    elif dialect_name == "postgresql":
+        for ddl in POSTGRES_EVENT_TRIGGERS:
+            conn.execute(text(ddl))
 
 
 def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
-
     with engine.begin() as conn:
-        for ddl in EVENT_TRIGGERS:
-            conn.execute(text(ddl))
+        install_event_triggers(conn, engine.dialect.name)
 
 
 def make_sessionmaker(engine: Engine) -> sessionmaker[Session]:
@@ -40,7 +79,5 @@ def make_sessionmaker(engine: Engine) -> sessionmaker[Session]:
 
 
 def ping(session: Session) -> None:
-    """Health: a round trip
-    through the session. A database that cannot be reached
-    raises, and the one 500 Line 2 handler answers."""
+    """Database connectivity probe."""
     session.execute(text("SELECT 1"))

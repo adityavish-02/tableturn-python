@@ -1,5 +1,6 @@
 """Phase 3 workflow & edge-case tests: notes, assign->seat lifecycle, edit/cancel/no-show, guest code,
 paginated audit log, manager analytics, editable settings, and concurrent table assignment."""
+
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
@@ -48,7 +49,9 @@ def test_edit_cancel_and_no_show_workflows(client):
     p2 = join(client, 4, name="Joshi")
 
     # Edit waiting party
-    edited = client.patch(f"/parties/{p1['party_id']}", json={"name": "Patil Family", "covers": 4, "notes": "Window preferred"})
+    edited = client.patch(
+        f"/parties/{p1['party_id']}", json={"name": "Patil Family", "covers": 4, "notes": "Window preferred"}
+    )
     assert edited.status_code == 200
     assert edited.json()["name"] == "Patil Family" and edited.json()["covers"] == 4
     assert edited.json()["notes"] == "Window preferred"
@@ -130,9 +133,14 @@ def test_event_history_pagination_and_analytics_and_settings(client, clock):
 
 
 def test_concurrent_table_assignment_allows_only_one_winner(tmp_path, clock):
-    app = create_app(make_settings(tmp_path))
+    s = make_settings(tmp_path)
+    app = create_app(s)
     app.dependency_overrides[get_clock] = lambda: clock
     with TestClient(app) as client:
+        tok = client.post("/auth/login", json={"username": "meera", "password": s.demo_host_password}).json()[
+            "access_token"
+        ]
+        client.headers.update({"Authorization": f"Bearer {tok}"})
         p1 = join(client, 2, name="Concurrent1")
         p2 = join(client, 2, name="Concurrent2")
 

@@ -1,4 +1,5 @@
 """Tests for GET /parties, live queue_position, CORS allow-list, X-Request-ID, and structured JSON logging."""
+
 import json
 import logging
 
@@ -49,7 +50,9 @@ def test_cors_allow_list_and_request_id_header(tmp_path, clock):
     app = create_app(make_settings(tmp_path, cors_origins="https://tableturn.example"))
     app.dependency_overrides[get_clock] = lambda: clock
     with TestClient(app) as client:
-        allowed = client.get("/healthz", headers={"Origin": "https://tableturn.example", "X-Request-ID": "req-abc-1234"})
+        allowed = client.get(
+            "/healthz", headers={"Origin": "https://tableturn.example", "X-Request-ID": "req-abc-1234"}
+        )
         assert allowed.status_code == 200
         assert allowed.headers.get("access-control-allow-origin") == "https://tableturn.example"
         assert allowed.headers.get("x-request-id") == "req-abc-1234"

@@ -1,6 +1,10 @@
 """Party reads, guest code lookup, edit, cancel, and no-show transitions."""
+
 import json
 from collections import defaultdict
+from collections.abc import Sequence
+from datetime import datetime
+from typing import cast
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -9,7 +13,7 @@ from ..clock import Clock, as_utc
 from ..errors import InvalidTransition, NoSuchParty, PartyTooBig
 from ..ids import party_internal, party_public, seating_public
 from ..models import Branch, DiningTable, Event, Party, Seating
-from ..schemas import EventOut, PartyListOut, PartyOut, PartyPatchIn, PartyState
+from ..schemas import EventKind, EventOut, PartyListOut, PartyOut, PartyPatchIn, PartyState
 from ..settings import Settings
 from . import events
 from .tables import max_covers
@@ -20,7 +24,6 @@ def _estimate_wait(session: Session, branch: Branch, party: Party, queue_positio
         return None
     if queue_position is None or queue_position <= 1:
         return min(party.quoted_minutes, 15)
-    # Use historical average turn divided by active tables if available, bounded cleanly around quoted_minutes
     avg_turn = session.scalar(
         select(func.avg(Seating.turn_minutes)).where(Seating.branch_id == branch.id, Seating.turn_minutes.is_not(None))
     )
@@ -33,7 +36,7 @@ def _build_party_out(
     party: Party,
     table_no: str | None,
     seating_id_str: str | None,
-    event_rows: list[Event],
+    event_rows: Sequence[Event],
     queue_position: int | None = None,
     estimated_wait_minutes: int | None = None,
 ) -> PartyOut:
@@ -43,7 +46,7 @@ def _build_party_out(
         name=party.name,
         covers=party.covers,
         notes=party.notes,
-        state=party.state,
+        state=cast(PartyState, party.state),
         position=party.position,
         queue_position=queue_position,
         estimated_wait_minutes=estimated_wait_minutes,
@@ -53,7 +56,10 @@ def _build_party_out(
         waited_minutes=party.waited_minutes,
         table=table_no,
         seating_id=seating_id_str,
-        events=[EventOut(at=as_utc(e.at), kind=e.kind, actor=e.actor, **json.loads(e.data)) for e in event_rows],
+        events=[
+            EventOut(at=as_utc(e.at), kind=cast(EventKind, e.kind), actor=e.actor, **json.loads(e.data))
+            for e in event_rows
+        ],
     )
 
 
@@ -67,7 +73,10 @@ def _require_party(session: Session, branch: Branch, public_id: str) -> Party:
 
 def _hydrate_single(session: Session, branch: Branch, party: Party) -> PartyOut:
     seating = session.scalar(select(Seating).where(Seating.party_id == party.id).order_by(Seating.id.desc()).limit(1))
-    table_no = session.get(DiningTable, seating.table_id).no if seating is not None else None
+    table_no: str | None = None
+    if seating is not None:
+        tbl = session.get(DiningTable, seating.table_id)
+        table_no = tbl.no if tbl is not None else None
     seating_id_str = seating_public(seating.id) if seating is not None else None
     rows = session.scalars(select(Event).where(Event.party_id == party.id).order_by(Event.at, Event.id)).all()
     queue_position = None
@@ -78,13 +87,14 @@ def _hydrate_single(session: Session, branch: Branch, party: Party) -> PartyOut:
             .where(
                 Party.branch_id == branch.id,
                 Party.state == "waiting",
-                (Party.joined_at < party.joined_at)
-                | ((Party.joined_at == party.joined_at) & (Party.id <= party.id)),
+                (Party.joined_at < party.joined_at) | ((Party.joined_at == party.joined_at) & (Party.id <= party.id)),
             )
         )
         queue_position = int(ahead or 1)
     est = _estimate_wait(session, branch, party, queue_position)
-    return _build_party_out(party, table_no, seating_id_str, rows, queue_position=queue_position, estimated_wait_minutes=est)
+    return _build_party_out(
+        party, table_no, seating_id_str, rows, queue_position=queue_position, estimated_wait_minutes=est
+    )
 
 
 def get_party(session: Session, branch: Branch, public_id: str) -> PartyOut:
@@ -124,9 +134,10 @@ def list_parties(
         return PartyListOut(parties=[], total=total)
 
     party_ids = [p.id for p in parties]
-
     waiting_ids = session.scalars(
-        select(Party.id).where(Party.branch_id == branch.id, Party.state == "waiting").order_by(Party.joined_at, Party.id)
+        select(Party.id)
+        .where(Party.branch_id == branch.id, Party.state == "waiting")
+        .order_by(Party.joined_at, Party.id)
     ).all()
     waiting_rank = {pid: idx + 1 for idx, pid in enumerate(waiting_ids)}
 
@@ -146,13 +157,13 @@ def list_parties(
 
     out = []
     for p in parties:
-        s = latest_seating.get(p.id)
+        latest = latest_seating.get(p.id)
         q_pos = waiting_rank.get(p.id)
         out.append(
             _build_party_out(
                 p,
-                table_map.get(s.table_id) if s else None,
-                seating_public(s.id) if s else None,
+                table_map.get(latest.table_id) if latest is not None else None,
+                seating_public(latest.id) if latest is not None else None,
                 events_by_party[p.id],
                 queue_position=q_pos,
                 estimated_wait_minutes=_estimate_wait(session, branch, p, q_pos),
@@ -180,7 +191,10 @@ def edit_party(
     if patch.covers is not None and patch.covers != party.covers:
         largest = max_covers(session, branch.id)
         if patch.covers > largest:
-            raise PartyTooBig(f"No table in {branch.code} seats {patch.covers}; the largest seats {largest}", max_covers=largest)
+            raise PartyTooBig(
+                f"No table in {branch.code} seats {patch.covers}; the largest seats {largest}",
+                max_covers=largest,
+            )
         party.covers = patch.covers
         changed_fields.append("covers")
     if patch.phone is not None and patch.phone != party.phone:
@@ -197,11 +211,13 @@ def edit_party(
     return _hydrate_single(session, branch, party)
 
 
-def _release_assigned_if_any(session: Session, party: Party, now) -> int | None:
+def _release_assigned_if_any(session: Session, party: Party, now: datetime) -> int | None:
     if party.state != "assigned":
         return None
     seating = session.scalar(
-        select(Seating).where(Seating.party_id == party.id, Seating.seated_at.is_(None), Seating.cleared_at.is_(None)).order_by(Seating.id.desc())
+        select(Seating)
+        .where(Seating.party_id == party.id, Seating.seated_at.is_(None), Seating.cleared_at.is_(None))
+        .order_by(Seating.id.desc())
     )
     if seating is None:
         return None
@@ -221,7 +237,16 @@ def cancel_party(session: Session, branch: Branch, public_id: str, clock: Clock,
     seating_id = _release_assigned_if_any(session, party, now)
     party.state = "cancelled"
     party.version += 1
-    events.record(session, branch, party.id, "cancelled", now, {"reason": "removed_from_queue"}, seating_id=seating_id, actor=actor)
+    events.record(
+        session,
+        branch,
+        party.id,
+        "cancelled",
+        now,
+        {"reason": "removed_from_queue"},
+        seating_id=seating_id,
+        actor=actor,
+    )
     session.commit()
     return _hydrate_single(session, branch, party)
 

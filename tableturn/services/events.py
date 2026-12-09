@@ -3,9 +3,11 @@ Ids and facts only — never the guest's phone.
 
 The row is written with a Core INSERT and only its new id comes back: the ORM class `Event` is used for reads, so
 there is no object here that could be changed and flushed as an UPDATE."""
+
 import json
 import logging
-from datetime import datetime, time, timezone
+from datetime import UTC, datetime, time
+from typing import cast
 
 from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
@@ -70,9 +72,9 @@ def list_events(
     if actor:
         filters.append(Event.actor.ilike(f"%{actor.strip()}%"))
     if from_date is not None:
-        filters.append(Event.at >= datetime.combine(from_date.date(), time.min, tzinfo=timezone.utc))
+        filters.append(Event.at >= datetime.combine(from_date.date(), time.min, tzinfo=UTC))
     if to_date is not None:
-        filters.append(Event.at <= datetime.combine(to_date.date(), time.max, tzinfo=timezone.utc))
+        filters.append(Event.at <= datetime.combine(to_date.date(), time.max, tzinfo=UTC))
 
     total = int(session.scalar(select(func.count()).select_from(Event).where(*filters)) or 0)
     rows = session.scalars(
@@ -92,7 +94,7 @@ def list_events(
             AuditEventOut(
                 id=e.id,
                 at=as_utc(e.at),
-                kind=e.kind,
+                kind=cast(EventKind, e.kind),
                 actor=e.actor,
                 party_id=party_public(e.party_id),
                 party_name=party_names.get(e.party_id, ""),

@@ -2,13 +2,14 @@ from datetime import datetime
 
 from fastapi import APIRouter, Query
 
-from ..handlers import FILTER_RESPONSE
+from ..errors import Forbidden, Unauthorized
+from ..handlers import FILTER_RESPONSE, responses
 from ..ids import party_internal
 from ..schemas import AuditLogOut, EventKind
 from ..services import events
 from ..services.seed import BRANCH
 from ..services.tables import get_branch
-from . import SessionDep
+from . import ManagerUserDep, SessionDep
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -17,11 +18,18 @@ router = APIRouter(prefix="/events", tags=["events"])
     "",
     response_model=AuditLogOut,
     response_model_exclude_none=True,
-    summary="Ordered, filterable, paginated append-only audit log",
-    responses=FILTER_RESPONSE,
+    summary="Ordered, filterable, paginated append-only audit log (manager only)",
+    responses={
+        **responses(
+            (Unauthorized, "Missing Bearer authentication token"),
+            (Forbidden, "Role 'staff' cannot access this resource"),
+        ),
+        **FILTER_RESPONSE,
+    },
 )
 def list_events(
     session: SessionDep,
+    _manager: ManagerUserDep,
     kind: EventKind | None = None,
     party_id: str | None = None,
     actor: str | None = Query(default=None, max_length=60),
@@ -32,7 +40,7 @@ def list_events(
 ) -> AuditLogOut:
     internal_pid = party_internal(party_id) if party_id else None
     if party_id and internal_pid is None:
-        internal_pid = -1  # guarantees empty match rather than ignoring invalid party_id filter
+        internal_pid = -1
     return events.list_events(
         session,
         get_branch(session, BRANCH[0]),

@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Response
 
-from ..errors import PartyTooBig
+from ..errors import Forbidden, PartyTooBig, Unauthorized
 from ..handlers import VALIDATION_RESPONSE, responses
 from ..ids import party_public
 from ..schemas import JoinIn, JoinOut
 from ..services import waitlist
 from ..services.seed import BRANCH
 from ..services.tables import get_branch
-from . import ClockDep, SessionDep, SettingsDep
+from . import ClockDep, OpsUserDep, SessionDep, SettingsDep
 
 router = APIRouter(prefix="/waitlist", tags=["waitlist"])
 
@@ -28,13 +28,26 @@ router = APIRouter(prefix="/waitlist", tags=["waitlist"])
                 }
             },
         },
-        **responses((PartyTooBig, "No table in Baner seats 9; the largest seats 6", {"max_covers": 6})),
+        **responses(
+            (PartyTooBig, "No table in Baner seats 9; the largest seats 6", {"max_covers": 6}),
+            (Unauthorized, "Missing Bearer authentication token"),
+            (Forbidden, "Role 'guest' cannot access this resource"),
+        ),
         **VALIDATION_RESPONSE,
     },
 )
-def join(body: JoinIn, response: Response, session: SessionDep, clock: ClockDep, settings: SettingsDep) -> JoinOut:
+def join(
+    body: JoinIn,
+    response: Response,
+    session: SessionDep,
+    clock: ClockDep,
+    settings: SettingsDep,
+    user: OpsUserDep,
+) -> JoinOut:
     branch = get_branch(session, BRANCH[0])
-    party = waitlist.join(session, branch, body.name, body.covers, body.phone, clock, settings, notes=body.notes)
+    party = waitlist.join(
+        session, branch, body.name, body.covers, body.phone, clock, settings, notes=body.notes, actor=user.username
+    )
     out = JoinOut(
         party_id=party_public(party.id),
         guest_code=party.guest_code,

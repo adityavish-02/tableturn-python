@@ -1,8 +1,10 @@
 """The one place errors become HTTP: every error body — domain refusals, validation, a path or method the app
 does not serve, and the unexpected — is application/problem+json built by `problem`. Also the OpenAPI `responses`
 entries the routers declare, so /docs shows how each endpoint can say no."""
+
 import logging
 from http import HTTPStatus
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -89,9 +91,9 @@ def example(cls: type[DomainError], detail: str, **extra) -> dict:
     return problem_entry(cls.status, cls.type, cls.title, detail, **extra)
 
 
-def responses(*entries: tuple[type[DomainError], str] | tuple[type[DomainError], str, dict]) -> dict:
+def responses(*entries: tuple[type[DomainError], str] | tuple[type[DomainError], str, dict]) -> dict[int | str, Any]:
     """Refusals that share a status are shown as one entry with every example, so none is hidden from /docs."""
-    out: dict[int | str, dict] = {}
+    out: dict[int | str, Any] = {}
     for entry in entries:
         cls, detail = entry[0], entry[1]
         extra = entry[2] if len(entry) == 3 else {}
@@ -110,7 +112,7 @@ def responses(*entries: tuple[type[DomainError], str] | tuple[type[DomainError],
 
 
 # A body that fails validation (POST /waitlist, POST /seatings).
-VALIDATION_RESPONSE = {
+VALIDATION_RESPONSE: dict[int | str, Any] = {
     VALIDATION_BODY[0]: problem_entry(
         *VALIDATION_BODY,
         "1 field(s) failed validation",
@@ -119,7 +121,7 @@ VALIDATION_RESPONSE = {
 }
 
 # A query parameter outside its enum (GET /branches/{branch}/tables?section=Roof).
-FILTER_RESPONSE = {
+FILTER_RESPONSE: dict[int | str, Any] = {
     VALIDATION_QUERY[0]: problem_entry(
         *VALIDATION_QUERY,
         "1 field(s) failed validation",
@@ -128,7 +130,7 @@ FILTER_RESPONSE = {
 }
 
 # The one unexpected-error answer every operation can give.
-INTERNAL_RESPONSE = {
+INTERNAL_RESPONSE: dict[int | str, Any] = {
     INTERNAL[0]: problem_entry(
         *INTERNAL,
         "The request could not be completed",
@@ -148,8 +150,7 @@ def install_handlers(app: FastAPI) -> None:
         rid = getattr(request.state, "request_id", None) or request_id_var.get("-")
         raw = exc.errors()
         field_errors = [
-            {"field": ".".join(str(p) for p in e["loc"][1:]) or str(e["loc"][0]), "message": e["msg"]}
-            for e in raw
+            {"field": ".".join(str(p) for p in e["loc"][1:]) or str(e["loc"][0]), "message": e["msg"]} for e in raw
         ]
         in_body = any(e["loc"] and e["loc"][0] == "body" for e in raw)
         status, type_, title = VALIDATION_BODY if in_body else VALIDATION_QUERY

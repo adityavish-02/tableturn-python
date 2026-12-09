@@ -1,4 +1,5 @@
-"""Leave then clear — turn time is what the table earned, the clear is one transaction, both are idempotent by refusal."""
+"""Leave then clear — turn time is what the table earned, the clear is one transaction."""
+
 from sqlalchemy import select, text
 
 from tableturn.models import DiningTable, Party, Seating
@@ -26,14 +27,18 @@ def test_leave_then_clear_stamps_turn_and_frees_the_table(client, clock, db):
 
 def test_a_failure_after_the_first_write_rolls_the_clear_back(client, clock, db):
     s = seated(client, 2, "T01")
-    client.post(f"/seatings/{s['seating_id']}/leave")   
-    with db() as db_s:     # the database refuses the clear's last write - the party becoming 'cleared'
-        db_s.execute(text("CREATE TRIGGER fail_clear BEFORE UPDATE ON parties WHEN NEW.state = 'cleared' "
-                          "BEGIN SELECT RAISE(ABORT, 'injected failure'); END"))
+    client.post(f"/seatings/{s['seating_id']}/leave")
+    with db() as db_s:  # the database refuses the clear's last write - the party becoming 'cleared'
+        db_s.execute(
+            text(
+                "CREATE TRIGGER fail_clear BEFORE UPDATE ON parties WHEN NEW.state = 'cleared' "
+                "BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+            )
+        )
         db_s.commit()
     r = client.post(f"/seatings/{s['seating_id']}/clear")
     assert r.status_code == 500
-    with db() as db_s:     
+    with db() as db_s:
         seating = db_s.get(Seating, 1)
         table = db_s.scalar(select(DiningTable).where(DiningTable.no == "T01"))
         assert seating.cleared_at is None and seating.turn_minutes is None and table.current_seating_id == 1

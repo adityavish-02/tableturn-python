@@ -24,14 +24,14 @@ The two commands:
 
 ```bash
 docker build -t tableturn .
-docker run -p 8080:8080 tableturn
+docker run -p 8001:8001 tableturn
 ```
 
 For the till PC, run it with the database on a named volume and the settings from the env-file — copy
 `.env.example` to `.env` first:
 
 ```bash
-docker run -d --name tableturn -p 8080:8080 -v tableturn-data:/data --env-file .env tableturn
+docker run -d --name tableturn -p 8001:8001 -v tableturn-data:/data --env-file .env tableturn
 ```
 
 The image starts the app with
@@ -40,10 +40,10 @@ The image starts the app with
 CMD ["sh", "-c", "python -m uvicorn tableturn.app:app --host $HOST --port $PORT"]
 ```
 
-so `HOST` and `PORT` come from the environment: the image sets `HOST=0.0.0.0` and `PORT=8080`, and the env-file can
+so `HOST` and `PORT` come from the environment: the image sets `HOST=0.0.0.0` and `PORT=8001`, and the env-file can
 change them without a rebuild. `DATABASE_URL` is not baked into the image; the env-file points it at the volume.
 
-Open `http://<till-pc-ip>:8080/` from the kitchen screen — the floor, the waitlist, one party, the rule book, the API
+Open `http://<till-pc-ip>:8001/` from the kitchen screen — the floor, the waitlist, one party, the rule book, the API
 and the runtime, with a walkthrough. Docs at `/docs`, health at `/healthz`, logs with
 `docker logs -f tableturn`.
 
@@ -58,7 +58,7 @@ SMALL_PARTY_UPGRADE=when_nobody_larger_waits     # never | when_nobody_larger_wa
 SEED_DIR=seed
 
 HOST=0.0.0.0
-PORT=8080
+PORT=8001
 ```
 
 ## Verified on this build
@@ -89,24 +89,24 @@ volume and a copy of `.env.example` as the env-file:
 
 ```bash
 python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
-python -m uvicorn tableturn.app:app --host 127.0.0.1 --port 8080
+python -m uvicorn tableturn.app:app --host 127.0.0.1 --port 8001
 python -m pytest            # each test on its own SQLite file with a clock it controls
 ```
 
 ## One party, door to bill
 
 ```bash
-curl -s -X POST http://localhost:8080/waitlist -H 'content-type: application/json' -d '{"name":"Kulkarni","covers":6,"phone":"+919876543210"}'
+curl -s -X POST http://localhost:8001/waitlist -H 'content-type: application/json' -d '{"name":"Kulkarni","covers":6,"phone":"+919876543210"}'
 # {"party_id":"W001","name":"Kulkarni","covers":6,"position":1,"joined_at":"…","quoted_minutes":40,"quoted_at":"…"}   ← the quote
-curl -s http://localhost:8080/parties/W001
+curl -s http://localhost:8001/parties/W001
 # state waiting, quoted 40, the joined and quoted events
-curl -s -X POST http://localhost:8080/seatings -H 'content-type: application/json' -d '{"party_id":"W001","table":"T20"}'
+curl -s -X POST http://localhost:8001/seatings -H 'content-type: application/json' -d '{"party_id":"W001","table":"T20"}'
 # {"seating_id":"S001","party_id":"W001","table":"T20","seated_at":"…","waited_minutes":47}             ← the real wait
-curl -s -X POST http://localhost:8080/seatings/S001/leave
+curl -s -X POST http://localhost:8001/seatings/S001/leave
 # the table shows uncleared until Joseph wipes it
-curl -s -X POST http://localhost:8080/seatings/S001/clear
+curl -s -X POST http://localhost:8001/seatings/S001/clear
 # {"seating_id":"S001","table":"T20","turn_minutes":83,"cleared_at":"…"}
-curl -s http://localhost:8080/parties/W001
+curl -s http://localhost:8001/parties/W001
 # cleared; events joined → quoted → seated → left → cleared
 ```
 

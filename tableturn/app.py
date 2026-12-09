@@ -1,29 +1,32 @@
 """The application: settings read once, the schema created and seeded before the first request, routers mounted,
-one error handler, request ids on every request and structured JSON logs on stdout."""
+one error handler, request ids on every request, security headers, Prometheus metrics, and structured JSON logs."""
+
 import copy
 import json
 import logging
 import re
 import uuid
+from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db import init_db, make_engine, make_sessionmaker
 from .handlers import INTERNAL_RESPONSE, VALIDATION_RESPONSE, install_handlers
 from .logging_config import configure_logging, request_id_var
-from .routers import analytics, events, guest, parties, seatings, tables, waitlist
+from .routers import analytics, auth, events, guest, parties, seatings, tables, waitlist
 from .routers import settings as settings_router
 from .services.seed import seed
 from .settings import Settings
 
 STATIC = Path(__file__).parent / "static"
 TAGS = [
+    {"name": "auth", "description": "JWT authentication and manager user management"},
     {"name": "tables", "description": "The floor — 22 tables and their derived state"},
     {"name": "waitlist", "description": "A party joins the list and is quoted a wait"},
     {"name": "seatings", "description": "Assign, seat, leave, clear — the table turns"},
@@ -75,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     configure_logging(settings.log_level)
     engine = make_engine(settings.database_url)
+    metrics_counter: Counter[str] = Counter()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -92,10 +96,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         engine.dispose()
 
-    app = FastAPI(title="TableTurn", version="0.2.0", lifespan=lifespan, openapi_tags=TAGS, description=DESCRIPTION)
+    app = FastAPI(title="TableTurn", version="0.3.0", lifespan=lifespan, openapi_tags=TAGS, description=DESCRIPTION)
     app.state.settings = settings
     app.state.engine = engine
     app.state.sessionmaker = make_sessionmaker(engine)
+    app.state.metrics = metrics_counter
 
     app.add_middleware(
         CORSMiddleware,
@@ -107,14 +112,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     @app.middleware("http")
-    async def request_id_and_log(request: Request, call_next):
+    async def request_id_security_and_log(request: Request, call_next):
         incoming = request.headers.get("X-Request-ID", "").strip()
         rid = incoming if _SAFE_RID.match(incoming) else uuid.uuid4().hex[:12]
         request.state.request_id = rid
         token = request_id_var.set(rid)
         try:
-            response = await call_next(request)
+            response: Response = await call_next(request)
             response.headers["X-Request-ID"] = rid
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+            if request.url.path.startswith("/auth"):
+                response.headers["Cache-Control"] = "no-store"
+            metrics_counter["requests_total"] += 1
+            if response.status_code >= 500:
+                metrics_counter["errors_5xx_total"] += 1
+            elif response.status_code >= 400:
+                metrics_counter["errors_4xx_total"] += 1
             log.info(
                 "request method=%s path=%s status=%s request_id=%s",
                 request.method,
@@ -128,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_handlers(app)
     for r in (
+        auth.router,
         tables.router,
         waitlist.router,
         seatings.router,
@@ -139,13 +156,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         app.include_router(r)
 
+    @app.get("/metrics", include_in_schema=False)
+    def metrics():
+        lines = [
+            "# HELP tableturn_http_requests_total Total HTTP requests handled",
+            "# TYPE tableturn_http_requests_total counter",
+            f"tableturn_http_requests_total {metrics_counter['requests_total']}",
+            "# HELP tableturn_http_errors_4xx_total Total 4xx HTTP responses",
+            "# TYPE tableturn_http_errors_4xx_total counter",
+            f"tableturn_http_errors_4xx_total {metrics_counter['errors_4xx_total']}",
+            "# HELP tableturn_http_errors_5xx_total Total 5xx HTTP responses",
+            "# TYPE tableturn_http_errors_5xx_total counter",
+            f"tableturn_http_errors_5xx_total {metrics_counter['errors_5xx_total']}",
+        ]
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
+
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/", include_in_schema=False)
     def index():
         return FileResponse(STATIC / "index.html")
 
-    app.openapi = honest_openapi(app)
+    app.openapi = honest_openapi(app)  # type: ignore[method-assign]
     return app
 
 

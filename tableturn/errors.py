@@ -1,9 +1,5 @@
 """Domain refusals and the error types. No FastAPI or Starlette import: services raise these, and
-`handlers.py` turns them into application/problem+json.
-
-The class attributes below are the single source of truth for status, type and title. Routes never build error
-responses; services raise, the handler maps.
-"""
+`handlers.py` turns them into application/problem+json."""
 
 
 class DomainError(Exception):
@@ -15,6 +11,22 @@ class DomainError(Exception):
         super().__init__(detail)
         self.detail = detail
         self.extra = extra
+
+
+class Unauthorized(DomainError):
+    status, type, title = 401, "/errors/unauthorized", "Authentication required"
+
+
+class Forbidden(DomainError):
+    status, type, title = 403, "/errors/forbidden", "Insufficient permissions"
+
+
+class RateLimited(DomainError):
+    status, type, title = 429, "/errors/rate-limited", "Too many requests"
+
+
+class Conflict(DomainError):
+    status, type, title = 409, "/errors/conflict", "Resource conflict"
 
 
 class NoSuchBranch(DomainError):
@@ -31,6 +43,10 @@ class NoSuchParty(DomainError):
 
 class NoSuchSeating(DomainError):
     status, type, title = 404, "/errors/no-such-seating", "No such seating"
+
+
+class NoSuchUser(DomainError):
+    status, type, title = 404, "/errors/no-such-user", "No such user"
 
 
 class PartyTooBig(DomainError):
@@ -51,6 +67,7 @@ class TableNotCleared(DomainError):
 
 class Overtaking(DomainError):
     """A smaller party may not take a larger table ahead of a larger party the table would fit."""
+
     status, type, title = 409, "/errors/overtaking", "A larger party waiting must be seated first"
 
 
@@ -75,7 +92,11 @@ class InvalidTransition(DomainError):
 
 
 class ConcurrentModification(DomainError):
-    status, type, title = 409, "/errors/concurrent-modification", "That record was updated by someone else; please retry"
+    status, type, title = (
+        409,
+        "/errors/concurrent-modification",
+        "That record was updated by someone else; please retry",
+    )
 
 
 VALIDATION_BODY = (422, "/errors/validation", "The request body is not valid")

@@ -8,16 +8,17 @@ COPY requirements.lock .
 RUN pip install --no-cache-dir -r requirements.lock
 
 COPY tableturn ./tableturn
-
+COPY alembic.ini ./alembic.ini
+COPY alembic ./alembic
 COPY seed ./seed
 
 ENV HOST=0.0.0.0 \
-    PORT=8080 \
+    PORT=8001 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 VOLUME ["/data"]
 
-EXPOSE 8080
+EXPOSE 8001
 
 CMD ["sh", "-c", "exec uvicorn tableturn.app:app --host \"$HOST\" --port \"$PORT\""]

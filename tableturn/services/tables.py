@@ -1,5 +1,8 @@
 """The floor. A table's state is derived on read from its current seating — `assigned`, `seated`, `uncleared`,
 or `free`. There is no stored state flag."""
+
+from typing import cast
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -22,17 +25,25 @@ def max_covers(session: Session, branch_id: int) -> int:
     return int(session.scalar(select(func.max(DiningTable.seats)).where(DiningTable.branch_id == branch_id)) or 0)
 
 
-def describe(session: Session, table: DiningTable, clock: Clock, seating_map: dict[int, Seating] | None = None) -> TableOut:
+def describe(
+    session: Session, table: DiningTable, clock: Clock, seating_map: dict[int, Seating] | None = None
+) -> TableOut:
+    sec = cast(Section, table.section)
     if table.current_seating_id is None:
-        return TableOut(no=table.no, seats=table.seats, section=table.section, state="free")
+        return TableOut(no=table.no, seats=table.seats, section=sec, state="free")
 
-    seating = seating_map.get(table.current_seating_id) if seating_map is not None else session.get(Seating, table.current_seating_id)
+    seating = (
+        seating_map.get(table.current_seating_id)
+        if seating_map is not None
+        else session.get(Seating, table.current_seating_id)
+    )
+    assert seating is not None
     party_id, seating_id = party_public(seating.party_id), seating_public(seating.id)
     if seating.seated_at is None:
         return TableOut(
             no=table.no,
             seats=table.seats,
-            section=table.section,
+            section=sec,
             state="assigned",
             party_id=party_id,
             seating_id=seating_id,
@@ -41,7 +52,7 @@ def describe(session: Session, table: DiningTable, clock: Clock, seating_map: di
         return TableOut(
             no=table.no,
             seats=table.seats,
-            section=table.section,
+            section=sec,
             state="seated",
             party_id=party_id,
             seating_id=seating_id,
@@ -50,7 +61,7 @@ def describe(session: Session, table: DiningTable, clock: Clock, seating_map: di
     return TableOut(
         no=table.no,
         seats=table.seats,
-        section=table.section,
+        section=sec,
         state="uncleared",
         party_id=party_id,
         seating_id=seating_id,

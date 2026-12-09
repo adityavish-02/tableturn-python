@@ -1,4 +1,5 @@
 """Every transition writes an event in the same transaction; events can never be updated or deleted."""
+
 import ast
 from pathlib import Path
 from unittest.mock import patch
@@ -23,7 +24,12 @@ def test_a_seating_writes_exactly_one_seated_event_with_table_and_wait(client, c
     seat(client, party["party_id"], "T20")
     with db() as s:
         rows = s.scalars(select(Event).where(Event.kind == "seated")).all()
-        assert len(rows) == 1 and rows[0].seating_id == 1 and '"table": "T20"' in rows[0].data and '"waited_minutes": 47' in rows[0].data
+        assert (
+            len(rows) == 1
+            and rows[0].seating_id == 1
+            and '"table": "T20"' in rows[0].data
+            and '"waited_minutes": 47' in rows[0].data
+        )
 
 
 def test_a_failed_seating_leaves_no_event_and_no_seating(client, db):

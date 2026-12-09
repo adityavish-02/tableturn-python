@@ -1,6 +1,7 @@
 """Manager dashboard analytics with optional date-range filtering."""
+
 from collections import defaultdict
-from datetime import datetime, time, timezone
+from datetime import UTC, datetime, time
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,11 +21,11 @@ def summary(
     party_filters = [Party.branch_id == branch.id]
     seating_filters = [Seating.branch_id == branch.id]
     if from_date is not None:
-        start_dt = datetime.combine(from_date.date(), time.min, tzinfo=timezone.utc)
+        start_dt = datetime.combine(from_date.date(), time.min, tzinfo=UTC)
         party_filters.append(Party.joined_at >= start_dt)
         seating_filters.append(Seating.seated_at >= start_dt)
     if to_date is not None:
-        end_dt = datetime.combine(to_date.date(), time.max, tzinfo=timezone.utc)
+        end_dt = datetime.combine(to_date.date(), time.max, tzinfo=UTC)
         party_filters.append(Party.joined_at <= end_dt)
         seating_filters.append(Seating.seated_at <= end_dt)
 

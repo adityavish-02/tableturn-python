@@ -1,4 +1,5 @@
 """22 tables loaded once, a floor filterable by section and state, state derived — never stored."""
+
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
@@ -12,7 +13,10 @@ def test_seeding_is_idempotent_across_two_starts(tmp_path, clock):
     for _ in range(2):
         app = create_app(settings)
         with TestClient(app) as c:
-            assert c.get("/branches/Baner/tables").json()["free"] == 22
+            tok = c.post("/auth/login", json={"username": "meera", "password": settings.demo_host_password}).json()[
+                "access_token"
+            ]
+            assert c.get("/branches/Baner/tables", headers={"Authorization": f"Bearer {tok}"}).json()["free"] == 22
         with app.state.sessionmaker() as s:
             assert s.scalar(select(func.count()).select_from(DiningTable)) == 22
 
@@ -35,8 +39,8 @@ def test_section_filter_returns_only_that_section_and_its_free_count(client):
     body = r.json()
     assert body["tables"] and all(t["section"] == "Garden" for t in body["tables"])
     assert body["free"] == len(body["tables"]) == 8
-    seated(client, 4, "T11")                                       # a Garden table
-    seated(client, 2, "T01")                                       # a Window table: must not change the Garden count
+    seated(client, 4, "T11")  # a Garden table
+    seated(client, 2, "T01")  # a Window table: must not change the Garden count
     body = client.get("/branches/Baner/tables?section=Garden").json()
     assert len(body["tables"]) == 8 and body["free"] == 7, "free counts the filtered tables, not the whole floor"
 
@@ -47,9 +51,16 @@ def test_state_filter_shows_the_seated_table_with_party_and_minutes(client, cloc
     assert s.status_code == 201
     clock.advance(minutes=42)
     body = client.get("/branches/Baner/tables?state=seated").json()
-    assert [t["no"] for t in body["tables"]] == ["T11"]  
-    assert body["tables"][0] == {"no": "T11", "seats": 4, "section": "Garden", "state": "seated",
-                                 "party_id": party["party_id"], "seating_id": s.json()["seating_id"], "seated_minutes": 42} 
+    assert [t["no"] for t in body["tables"]] == ["T11"]
+    assert body["tables"][0] == {
+        "no": "T11",
+        "seats": 4,
+        "section": "Garden",
+        "state": "seated",
+        "party_id": party["party_id"],
+        "seating_id": s.json()["seating_id"],
+        "seated_minutes": 42,
+    }
     assert body["free"] == 0
     assert client.get("/branches/Baner/tables").json()["free"] == 21
 
@@ -58,10 +69,16 @@ def test_an_uncleared_table_names_its_party_and_seating_but_no_minutes(client):
     s = seated(client, 2, "T01")
     assert client.post(f"/seatings/{s['seating_id']}/leave").status_code == 200
     body = client.get("/branches/Baner/tables/T01").json()
-    assert body == {"no": "T01", "seats": 2, "section": "Window", "state": "uncleared",
-                    "party_id": s["party_id"], "seating_id": s["seating_id"]}
+    assert body == {
+        "no": "T01",
+        "seats": 2,
+        "section": "Window",
+        "state": "uncleared",
+        "party_id": s["party_id"],
+        "seating_id": s["seating_id"],
+    }
 
-                    
+
 def test_unknown_filter_values_are_400_not_an_empty_list(client):
     r = client.get("/branches/Baner/tables?section=Roof")
     assert r.status_code == 400

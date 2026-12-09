@@ -1,10 +1,13 @@
 """Runtime configuration stored per branch in DB (seeded from env Settings on initial boot)."""
+
+from typing import cast
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..clock import Clock
 from ..models import Branch, BranchConfig
-from ..schemas import SettingsOut, SettingsPatchIn
+from ..schemas import SettingsOut, SettingsPatchIn, Upgrade
 from ..settings import Settings
 from .tables import max_covers
 
@@ -26,7 +29,7 @@ def get_settings_out(session: Session, branch: Branch, fallback: Settings) -> Se
     cfg = get_config(session, branch, fallback)
     return SettingsOut(
         default_quote_minutes=cfg.default_quote_minutes,
-        small_party_upgrade=cfg.small_party_upgrade,
+        small_party_upgrade=cast(Upgrade, cfg.small_party_upgrade),
         max_covers=max_covers(session, branch.id),
     )
 
@@ -47,6 +50,6 @@ def update_settings(
     session.commit()
     return SettingsOut(
         default_quote_minutes=cfg.default_quote_minutes,
-        small_party_upgrade=cfg.small_party_upgrade,
+        small_party_upgrade=cast(Upgrade, cfg.small_party_upgrade),
         max_covers=max_covers(session, branch.id),
     )

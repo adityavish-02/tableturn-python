@@ -3,3 +3,7 @@ uvicorn
 sqlalchemy
 pydantic
 pydantic-settings
+alembic
+psycopg[binary]
+argon2-cffi
+PyJWT

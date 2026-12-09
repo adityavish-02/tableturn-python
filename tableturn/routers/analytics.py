@@ -2,12 +2,13 @@ from datetime import datetime
 
 from fastapi import APIRouter, Query
 
-from ..handlers import FILTER_RESPONSE
+from ..errors import Forbidden, Unauthorized
+from ..handlers import FILTER_RESPONSE, responses
 from ..schemas import AnalyticsOut
 from ..services import analytics
 from ..services.seed import BRANCH
 from ..services.tables import get_branch
-from . import ClockDep, SessionDep
+from . import ClockDep, ManagerUserDep, SessionDep
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -15,12 +16,19 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 @router.get(
     "/summary",
     response_model=AnalyticsOut,
-    summary="Manager dashboard metrics with optional date-range filter",
-    responses=FILTER_RESPONSE,
+    summary="Manager dashboard metrics with optional date-range filter (manager only)",
+    responses={
+        **responses(
+            (Unauthorized, "Missing Bearer authentication token"),
+            (Forbidden, "Role 'staff' cannot access this resource"),
+        ),
+        **FILTER_RESPONSE,
+    },
 )
 def get_summary(
     session: SessionDep,
     clock: ClockDep,
+    _manager: ManagerUserDep,
     from_date: datetime | None = Query(default=None, alias="from"),
     to_date: datetime | None = Query(default=None, alias="to"),
 ) -> AnalyticsOut:
