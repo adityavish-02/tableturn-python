@@ -27,6 +27,7 @@ from ..ids import party_internal, party_public, seating_internal
 from ..models import Branch, DiningTable, Party, Seating
 from ..settings import Settings
 from . import events
+from .realtime import broker
 from .settings import get_config
 
 
@@ -165,6 +166,13 @@ def assign(
     events.record(session, branch, party.id, "assigned", now, {"table": table.no}, seating_id=seating.id, actor=actor)
     session.commit()
     session.refresh(seating)
+    broker.publish(
+        "assigned",
+        party_id=party_public(party.id),
+        guest_code=party.guest_code,
+        table=table.no,
+        state="assigned",
+    )
     return seating
 
 
@@ -203,6 +211,13 @@ def confirm_seat(
         actor=actor,
     )
     session.commit()
+    broker.publish(
+        "seated",
+        party_id=party_public(party.id),
+        guest_code=party.guest_code,
+        table=table.no,
+        state="seated",
+    )
     return seating, table, party
 
 
@@ -237,6 +252,13 @@ def seat(
     )
     session.commit()
     session.refresh(seating)
+    broker.publish(
+        "seated",
+        party_id=party_public(party.id),
+        guest_code=party.guest_code,
+        table=table.no,
+        state="seated",
+    )
     return seating
 
 
@@ -254,6 +276,12 @@ def leave(session: Session, branch: Branch, seating_public_id: str, clock: Clock
     party.version += 1
     events.record(session, branch, seating.party_id, "left", now, seating_id=seating.id, actor=actor)
     session.commit()
+    broker.publish(
+        "left",
+        party_id=party_public(party.id),
+        guest_code=party.guest_code,
+        state="left",
+    )
     return seating
 
 
@@ -309,4 +337,11 @@ def clear(
     )
     session.commit()
     session.refresh(table)
+    broker.publish(
+        "cleared",
+        party_id=party_public(party.id),
+        guest_code=party.guest_code,
+        table=table.no,
+        state="cleared",
+    )
     return seating, table

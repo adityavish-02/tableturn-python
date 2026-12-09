@@ -9,6 +9,7 @@ from ..clock import Clock
 from ..models import Branch, BranchConfig
 from ..schemas import SettingsOut, SettingsPatchIn, Upgrade
 from ..settings import Settings
+from .realtime import broker
 from .tables import max_covers
 
 
@@ -48,6 +49,7 @@ def update_settings(
         cfg.small_party_upgrade = patch.small_party_upgrade
     cfg.updated_at = clock.now()
     session.commit()
+    broker.publish("settings_changed", extra={"default_quote_minutes": cfg.default_quote_minutes})
     return SettingsOut(
         default_quote_minutes=cfg.default_quote_minutes,
         small_party_upgrade=cast(Upgrade, cfg.small_party_upgrade),

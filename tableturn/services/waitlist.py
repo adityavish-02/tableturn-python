@@ -8,9 +8,11 @@ from sqlalchemy.orm import Session
 
 from ..clock import Clock
 from ..errors import PartyTooBig
+from ..ids import party_public
 from ..models import Branch, Party
 from ..settings import Settings
 from . import events
+from .realtime import broker
 from .settings import get_config
 from .tables import max_covers
 
@@ -65,4 +67,10 @@ def join(
     events.record(session, branch, party.id, "joined", now, {"covers": covers}, actor=actor)
     events.record(session, branch, party.id, "quoted", now, {"quoted_minutes": party.quoted_minutes}, actor=actor)
     session.commit()
+    broker.publish(
+        "joined",
+        party_id=party_public(party.id),
+        guest_code=party.guest_code,
+        state=party.state,
+    )
     return party

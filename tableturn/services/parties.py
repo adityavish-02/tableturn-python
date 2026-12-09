@@ -16,6 +16,7 @@ from ..models import Branch, DiningTable, Event, Party, Seating
 from ..schemas import EventKind, EventOut, PartyListOut, PartyOut, PartyPatchIn, PartyState
 from ..settings import Settings
 from . import events
+from .realtime import broker
 from .tables import max_covers
 
 
@@ -208,6 +209,12 @@ def edit_party(
         party.version += 1
         events.record(session, branch, party.id, "edited", clock.now(), {"fields": changed_fields}, actor=actor)
         session.commit()
+        broker.publish(
+            "edited",
+            party_id=party_public(party.id),
+            guest_code=party.guest_code,
+            state=party.state,
+        )
     return _hydrate_single(session, branch, party)
 
 
@@ -248,6 +255,12 @@ def cancel_party(session: Session, branch: Branch, public_id: str, clock: Clock,
         actor=actor,
     )
     session.commit()
+    broker.publish(
+        "cancelled",
+        party_id=party_public(party.id),
+        guest_code=party.guest_code,
+        state="cancelled",
+    )
     return _hydrate_single(session, branch, party)
 
 
@@ -261,4 +274,10 @@ def mark_no_show(session: Session, branch: Branch, public_id: str, clock: Clock,
     party.version += 1
     events.record(session, branch, party.id, "no_show", now, {"reason": "no_show"}, seating_id=seating_id, actor=actor)
     session.commit()
+    broker.publish(
+        "no_show",
+        party_id=party_public(party.id),
+        guest_code=party.guest_code,
+        state="no_show",
+    )
     return _hydrate_single(session, branch, party)

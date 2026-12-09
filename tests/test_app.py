@@ -125,6 +125,11 @@ EXPECTED = {
     ("/health", "get"): ("settings", {}),
     ("/ready", "get"): ("settings", {}),
     ("/healthz", "get"): ("settings", {}),
+    ("/stream/staff", "get"): ("stream", _OPS_AUTH),
+    ("/stream/guest/{guest_code}", "get"): (
+        "stream",
+        {"404": {"/errors/no-such-party"}, "429": {"/errors/rate-limited"}},
+    ),
 }
 
 

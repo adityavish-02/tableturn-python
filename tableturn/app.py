@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from .db import init_db, make_engine, make_sessionmaker
 from .handlers import INTERNAL_RESPONSE, VALIDATION_RESPONSE, install_handlers
 from .logging_config import configure_logging, request_id_var
-from .routers import analytics, auth, events, guest, parties, seatings, tables, waitlist
+from .routers import analytics, auth, events, guest, parties, seatings, stream, tables, waitlist
 from .routers import settings as settings_router
 from .services.seed import seed
 from .settings import Settings
@@ -35,6 +35,7 @@ TAGS = [
     {"name": "events", "description": "Filterable, paginated append-only audit log"},
     {"name": "analytics", "description": "Manager dashboard metrics and busiest hours"},
     {"name": "settings", "description": "The rules in force, and health"},
+    {"name": "stream", "description": "Server-Sent Events live updates for team and guests"},
 ]
 
 DESCRIPTION = "A restaurant waitlist: parties quoted a wait, seated by size, tables turning over all evening."
@@ -153,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         events.router,
         analytics.router,
         settings_router.router,
+        stream.router,
     ):
         app.include_router(r)
 
