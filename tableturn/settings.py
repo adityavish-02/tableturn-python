@@ -18,3 +18,9 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"                                # bind every interface so the kitchen screen reaches it
     small_party_upgrade: Upgrade = "when_nobody_larger_waits"  # may a party take a table with more seats than covers
     port: int = Field(default=8080, ge=1, le=65535)
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    log_level: str = "INFO"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

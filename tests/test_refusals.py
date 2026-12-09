@@ -74,8 +74,11 @@ def test_refusal_body_has_exactly_the_documented_shape(client, make):
     r, named = make(client)
     assert r.status_code in (400, 409)
     assert r.headers["content-type"].startswith(PROBLEM)
-    assert set(r.json()) == {"type", "title", "status", "detail"} | named
+    expected_keys = {"type", "code", "title", "status", "detail", "message", "field_errors", "request_id"} | named
+    assert set(r.json()) == expected_keys
     assert r.json()["status"] == r.status_code
+    assert r.json()["code"] == r.json()["type"].removeprefix("/errors/")
+    assert r.json()["message"] == r.json()["detail"]
     assert "Traceback" not in r.text and 'File "' not in r.text
 
 

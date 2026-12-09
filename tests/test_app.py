@@ -36,6 +36,7 @@ EXPECTED = {
     ("/seatings/{seating_id}/leave", "post"): ("seatings", {"404": {"/errors/no-such-seating"}, "409": {"/errors/already-left"}}),
     ("/seatings/{seating_id}/clear", "post"): ("seatings", {"404": {"/errors/no-such-seating"},
                                                             "409": {"/errors/not-left-yet", "/errors/already-cleared"}}),
+    ("/parties", "get"): ("parties", {"400": {"/errors/validation"}}),
     ("/parties/{party_id}", "get"): ("parties", {"404": {"/errors/no-such-party"}}),
     ("/settings", "get"): ("settings", {}),
     ("/healthz", "get"): ("settings", {}),
@@ -107,7 +108,8 @@ def test_unexpected_exception_is_a_generic_problem_with_request_id(app, client, 
     assert r.status_code == 500 and r.headers["content-type"].startswith(PROBLEM)
     body = r.json()
     assert body["type"] == "/errors/internal" and "secret detail" not in r.text and "Traceback" not in r.text
-    assert set(body) == {"type", "title", "status", "detail", "request_id"} and len(body["request_id"]) == 12
+    assert set(body) == {"type", "code", "title", "status", "detail", "message", "field_errors", "request_id"}
+    assert len(body["request_id"]) == 12
     assert any(body["request_id"] in rec.getMessage() and "/boom" in rec.getMessage() for rec in caplog.records), \
         "the request id and the path are logged"
 
@@ -116,8 +118,15 @@ def test_framework_errors_are_problem_json_too(client):
     """One handler produces every error body: a path the app does not serve and a method a path does not accept."""
     r = client.get("/nope")
     assert r.status_code == 404 and r.headers["content-type"].startswith(PROBLEM)
-    assert r.json() == {"type": "/errors/not-found", "title": "No such resource", "status": 404,
-                        "detail": "There is nothing at /nope"}
+    body = r.json()
+    assert body["type"] == "/errors/not-found"
+    assert body["code"] == "not-found"
+    assert body["title"] == "No such resource"
+    assert body["status"] == 404
+    assert body["detail"] == "There is nothing at /nope"
+    assert body["message"] == "There is nothing at /nope"
+    assert body["field_errors"] == []
+    assert body["request_id"]
     r = client.delete("/branches/Baner/tables")
     assert r.status_code == 405 and r.headers["content-type"].startswith(PROBLEM)
     assert r.json()["type"] == "/errors/method-not-allowed" and r.json()["title"] == "Method not allowed"

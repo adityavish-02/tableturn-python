@@ -4,7 +4,7 @@ table carries no party and a waiting party no table."""
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 
 Section = Literal["Window","Garden","Indoor"]
 TableState = Literal["free","seated","uncleared"]
@@ -43,6 +43,14 @@ class JoinIn(BaseModel):
   covers: int = Field(ge=1, le=20)
   phone: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$", description="E.164, optional")
 
+  @field_validator("name")
+  @classmethod
+  def _strip_and_require_non_blank(cls, v: str) -> str:
+    cleaned = v.strip()
+    if not cleaned:
+      raise ValueError("Party name must not be blank")
+    return cleaned
+
 
 class JoinOut(BaseModel):
     party_id: str
@@ -71,6 +79,7 @@ class PartyOut(BaseModel):
     covers: int
     state: PartyState
     position: int
+    queue_position: int | None = None
     joined_at: UtcZ
     
     quoted_minutes: int 
@@ -78,6 +87,11 @@ class PartyOut(BaseModel):
     waited_minutes: int | None = None 
     table: str | None = None 
     events: list[EventOut]
+
+
+class PartyListOut(BaseModel):
+    parties: list[PartyOut]
+    total: int
 
 class SeatIn(BaseModel):
     party_id: str = Field(min_length=2, max_length=12)

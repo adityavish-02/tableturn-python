@@ -66,9 +66,9 @@ def test_unknown_filter_values_are_400_not_an_empty_list(client):
     r = client.get("/branches/Baner/tables?section=Roof")
     assert r.status_code == 400
     body = r.json()
-    assert body["type"] == "/errors/validation" and body["errors"][0]["field"] == "section"
+    assert body["type"] == "/errors/validation" and body["field_errors"][0]["field"] == "section"
     r = client.get("/branches/Baner/tables?state=busy")
-    assert r.status_code == 400 and r.json()["errors"][0]["field"] == "state"
+    assert r.status_code == 400 and r.json()["field_errors"][0]["field"] == "state"
 
 
 def test_one_table_and_the_404s(client):
