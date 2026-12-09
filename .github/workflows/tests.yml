@@ -33,3 +33,10 @@ jobs:
           CI: "true"
           TEST_POSTGRES_URL: postgresql+psycopg://tableturn:ci_postgres_password@localhost:5432/tableturn_test
         run: python -m pytest -v --cov=tableturn --cov-report=term-missing
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production backend Docker image
+        run: docker build -t tableturn-backend:ci .

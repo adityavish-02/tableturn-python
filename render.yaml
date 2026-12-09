@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: tableturn-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /ready
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: PORT
+        value: "8001"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: SEED_DEMO_USERS
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
