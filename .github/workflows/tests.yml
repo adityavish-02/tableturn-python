@@ -1,13 +1,42 @@
 name: tests
 on: [push, pull_request]
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tableturn
+          POSTGRES_PASSWORD: ci_postgres_password
+          POSTGRES_DB: tableturn_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U tableturn -d tableturn_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements-dev.txt
-      - run: python -m pytest
+      - run: ruff check tableturn tests
+      - run: mypy tableturn
+      - name: Run full Pytest suite (incl. live PostgreSQL triggers)
+        env:
+          CI: "true"
+          TEST_POSTGRES_URL: postgresql+psycopg://tableturn:ci_postgres_password@localhost:5432/tableturn_test
+        run: python -m pytest -v --cov=tableturn --cov-report=term-missing
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build production backend Docker image
+        run: docker build -t tableturn-backend:ci .

@@ -2,5 +2,9 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+.coverage
+htmlcov/
 *.db
 .env
+DEMO_CREDENTIALS.local.txt
+*.local.txt

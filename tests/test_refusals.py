@@ -1,4 +1,5 @@
 """Three refusals, each its own type and status, raised from the service and mapped once."""
+
 import ast
 from pathlib import Path
 
@@ -45,14 +46,14 @@ def test_the_404s_and_the_order_of_checks(client):
     r = seat(client, "W999", "T99")
     assert r.status_code == 404 and r.json()["type"] == "/errors/no-such-party", "the party is checked before the table"
     s = seated(client, 6, "T20")
-    r = seat(client, s["party_id"], "T99")             # already seated AND no such table: the table is checked first
+    r = seat(client, s["party_id"], "T99")  # already seated AND no such table: the table is checked first
     assert r.status_code == 404 and r.json()["type"] == "/errors/no-such-table"
-    r = seat(client, s["party_id"], "T01")             # already seated AND too small: already-seated wins
+    r = seat(client, s["party_id"], "T01")  # already seated AND too small: already-seated wins
     assert r.json()["type"] == "/errors/already-seated"
     four = seated(client, 4, "T12")
     assert client.post(f"/seatings/{four['seating_id']}/leave").status_code == 200
     six = join(client, 6)
-    r = seat(client, six["party_id"], "T12")           # not cleared AND too small: not-cleared wins
+    r = seat(client, six["party_id"], "T12")  # not cleared AND too small: not-cleared wins
     assert r.status_code == 409 and r.json()["type"] == "/errors/table-not-cleared"
 
 
@@ -69,13 +70,18 @@ def _overtaking(client):
     return seat(client, join(client, 2)["party_id"], "T11"), {"must_seat_first"}
 
 
-@pytest.mark.parametrize("make", [_too_small, _too_big, _overtaking], ids=["table-too-small", "party-too-big", "overtaking"])
+@pytest.mark.parametrize(
+    "make", [_too_small, _too_big, _overtaking], ids=["table-too-small", "party-too-big", "overtaking"]
+)
 def test_refusal_body_has_exactly_the_documented_shape(client, make):
     r, named = make(client)
     assert r.status_code in (400, 409)
     assert r.headers["content-type"].startswith(PROBLEM)
-    assert set(r.json()) == {"type", "title", "status", "detail"} | named
+    expected_keys = {"type", "code", "title", "status", "detail", "message", "field_errors", "request_id"} | named
+    assert set(r.json()) == expected_keys
     assert r.json()["status"] == r.status_code
+    assert r.json()["code"] == r.json()["type"].removeprefix("/errors/")
+    assert r.json()["message"] == r.json()["detail"]
     assert "Traceback" not in r.text and 'File "' not in r.text
 
 
@@ -85,7 +91,9 @@ def test_routes_never_build_error_responses():
         src = path.read_text(encoding="utf-8")
         tree = ast.parse(src)
         assert not any(isinstance(n, ast.Raise) for n in ast.walk(tree)), f"{path.name} raises inside a route"
-        names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
+            n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
+        }
         imported = {a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
         for banned in ("HTTPException", "JSONResponse"):
             assert banned not in names and banned not in imported, f"{path.name} uses {banned}"

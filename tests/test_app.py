@@ -1,5 +1,5 @@
-
 """Modular routers, docs that list every error an endpoint can really answer, one handler for every error body."""
+
 import json
 import logging
 import subprocess
@@ -8,13 +8,6 @@ from pathlib import Path
 
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
-
-import pytest
-from fastapi.testclient import TestClient
-
-from tableturn.app import create_app
-from tableturn.clock import get_clock
-from tests.conftest import make_settings
 
 from tableturn.handlers import PROBLEM
 from tableturn.routers import get_session
@@ -25,20 +18,118 @@ PKG = ROOT / "tableturn"
 # Every operation, its tag, and exactly the problem answers it can give: status → the types behind it.
 # 500 is on every operation (the one unexpected-error handler); 422 only where there is a body to fail; 400
 # validation only where a query parameter can fail.
+_OPS_AUTH = {"401": {"/errors/unauthorized"}, "403": {"/errors/forbidden"}}
+_MGR_AUTH = {"401": {"/errors/unauthorized"}, "403": {"/errors/forbidden"}}
+
 EXPECTED = {
-    ("/branches/{branch}/tables", "get"): ("tables", {"400": {"/errors/validation"}, "404": {"/errors/no-such-branch"}}),
-    ("/branches/{branch}/tables/{no}", "get"): ("tables", {"404": {"/errors/no-such-branch", "/errors/no-such-table"}}),
-    ("/waitlist", "post"): ("waitlist", {"400": {"/errors/party-too-big"}, "422": {"/errors/validation"}}),
-    ("/seatings", "post"): ("seatings", {"404": {"/errors/no-such-party", "/errors/no-such-table"},
-                                         "409": {"/errors/table-too-small", "/errors/already-seated",
-                                                 "/errors/table-not-cleared", "/errors/overtaking"},
-                                         "422": {"/errors/validation"}}),
-    ("/seatings/{seating_id}/leave", "post"): ("seatings", {"404": {"/errors/no-such-seating"}, "409": {"/errors/already-left"}}),
-    ("/seatings/{seating_id}/clear", "post"): ("seatings", {"404": {"/errors/no-such-seating"},
-                                                            "409": {"/errors/not-left-yet", "/errors/already-cleared"}}),
-    ("/parties/{party_id}", "get"): ("parties", {"404": {"/errors/no-such-party"}}),
-    ("/settings", "get"): ("settings", {}),
+    ("/auth/login", "post"): (
+        "auth",
+        {"401": {"/errors/unauthorized"}, "429": {"/errors/rate-limited"}, "422": {"/errors/validation"}},
+    ),
+    ("/auth/refresh", "post"): (
+        "auth",
+        {"401": {"/errors/unauthorized"}, "429": {"/errors/rate-limited"}, "422": {"/errors/validation"}},
+    ),
+    ("/auth/me", "get"): ("auth", {"401": {"/errors/unauthorized"}}),
+    ("/users", "get"): ("auth", _MGR_AUTH),
+    ("/users", "post"): ("auth", {**_MGR_AUTH, "409": {"/errors/conflict"}, "422": {"/errors/validation"}}),
+    ("/users/{user_id}", "patch"): (
+        "auth",
+        {**_MGR_AUTH, "404": {"/errors/no-such-user"}, "422": {"/errors/validation"}},
+    ),
+    ("/branches/{branch}/tables", "get"): (
+        "tables",
+        {**_OPS_AUTH, "400": {"/errors/validation"}, "404": {"/errors/no-such-branch"}},
+    ),
+    ("/branches/{branch}/tables/{no}", "get"): (
+        "tables",
+        {**_OPS_AUTH, "404": {"/errors/no-such-branch", "/errors/no-such-table"}},
+    ),
+    ("/waitlist", "post"): ("waitlist", {**_OPS_AUTH, "400": {"/errors/party-too-big"}, "422": {"/errors/validation"}}),
+    ("/seatings", "post"): (
+        "seatings",
+        {
+            **_OPS_AUTH,
+            "404": {"/errors/no-such-party", "/errors/no-such-table"},
+            "409": {
+                "/errors/table-too-small",
+                "/errors/already-seated",
+                "/errors/table-not-cleared",
+                "/errors/overtaking",
+                "/errors/concurrent-modification",
+            },
+            "422": {"/errors/validation"},
+        },
+    ),
+    ("/seatings/assign", "post"): (
+        "seatings",
+        {
+            **_OPS_AUTH,
+            "404": {"/errors/no-such-party", "/errors/no-such-table"},
+            "409": {
+                "/errors/table-too-small",
+                "/errors/already-seated",
+                "/errors/table-not-cleared",
+                "/errors/overtaking",
+                "/errors/concurrent-modification",
+            },
+            "422": {"/errors/validation"},
+        },
+    ),
+    ("/seatings/{seating_id}/seat", "post"): (
+        "seatings",
+        {
+            **_OPS_AUTH,
+            "404": {"/errors/no-such-seating"},
+            "409": {"/errors/already-seated", "/errors/invalid-transition"},
+        },
+    ),
+    ("/seatings/{seating_id}/leave", "post"): (
+        "seatings",
+        {**_OPS_AUTH, "404": {"/errors/no-such-seating"}, "409": {"/errors/not-seated-yet", "/errors/already-left"}},
+    ),
+    ("/seatings/{seating_id}/clear", "post"): (
+        "seatings",
+        {
+            **_OPS_AUTH,
+            "404": {"/errors/no-such-seating"},
+            "409": {"/errors/not-left-yet", "/errors/already-cleared", "/errors/concurrent-modification"},
+        },
+    ),
+    ("/parties", "get"): ("parties", {**_OPS_AUTH, "400": {"/errors/validation"}}),
+    ("/parties/{party_id}", "get"): ("parties", {**_OPS_AUTH, "404": {"/errors/no-such-party"}}),
+    ("/parties/{party_id}", "patch"): (
+        "parties",
+        {
+            **_OPS_AUTH,
+            "400": {"/errors/party-too-big"},
+            "404": {"/errors/no-such-party"},
+            "409": {"/errors/invalid-transition"},
+            "422": {"/errors/validation"},
+        },
+    ),
+    ("/parties/{party_id}/cancel", "post"): (
+        "parties",
+        {**_OPS_AUTH, "404": {"/errors/no-such-party"}, "409": {"/errors/invalid-transition"}},
+    ),
+    ("/parties/{party_id}/no-show", "post"): (
+        "parties",
+        {**_OPS_AUTH, "404": {"/errors/no-such-party"}, "409": {"/errors/invalid-transition"}},
+    ),
+    ("/guest/{guest_code}", "get"): ("guest", {"404": {"/errors/no-such-party"}, "429": {"/errors/rate-limited"}}),
+    ("/events", "get"): ("events", {**_MGR_AUTH, "400": {"/errors/validation"}}),
+    ("/analytics/summary", "get"): ("analytics", {**_MGR_AUTH, "400": {"/errors/validation"}}),
+    ("/public/summary", "get"): ("settings", {}),
+    ("/settings", "get"): ("settings", _OPS_AUTH),
+    ("/settings", "patch"): ("settings", {**_MGR_AUTH, "422": {"/errors/validation"}}),
+    ("/health", "get"): ("settings", {}),
+    ("/ready", "get"): ("settings", {}),
     ("/healthz", "get"): ("settings", {}),
+    ("/stream/staff", "get"): ("stream", _OPS_AUTH),
+    ("/stream/guest/{guest_code}", "get"): (
+        "stream",
+        {"404": {"/errors/no-such-party"}, "429": {"/errors/rate-limited"}},
+    ),
 }
 
 
@@ -107,17 +198,26 @@ def test_unexpected_exception_is_a_generic_problem_with_request_id(app, client, 
     assert r.status_code == 500 and r.headers["content-type"].startswith(PROBLEM)
     body = r.json()
     assert body["type"] == "/errors/internal" and "secret detail" not in r.text and "Traceback" not in r.text
-    assert set(body) == {"type", "title", "status", "detail", "request_id"} and len(body["request_id"]) == 12
-    assert any(body["request_id"] in rec.getMessage() and "/boom" in rec.getMessage() for rec in caplog.records), \
+    assert set(body) == {"type", "code", "title", "status", "detail", "message", "field_errors", "request_id"}
+    assert len(body["request_id"]) == 12
+    assert any(body["request_id"] in rec.getMessage() and "/boom" in rec.getMessage() for rec in caplog.records), (
         "the request id and the path are logged"
+    )
 
 
 def test_framework_errors_are_problem_json_too(client):
     """One handler produces every error body: a path the app does not serve and a method a path does not accept."""
     r = client.get("/nope")
     assert r.status_code == 404 and r.headers["content-type"].startswith(PROBLEM)
-    assert r.json() == {"type": "/errors/not-found", "title": "No such resource", "status": 404,
-                        "detail": "There is nothing at /nope"}
+    body = r.json()
+    assert body["type"] == "/errors/not-found"
+    assert body["code"] == "not-found"
+    assert body["title"] == "No such resource"
+    assert body["status"] == 404
+    assert body["detail"] == "There is nothing at /nope"
+    assert body["message"] == "There is nothing at /nope"
+    assert body["field_errors"] == []
+    assert body["request_id"]
     r = client.delete("/branches/Baner/tables")
     assert r.status_code == 405 and r.headers["content-type"].startswith(PROBLEM)
     assert r.json()["type"] == "/errors/method-not-allowed" and r.json()["title"] == "Method not allowed"
@@ -145,12 +245,22 @@ def test_services_and_rules_load_without_fastapi():
     """In a fresh interpreter, importing every service (and the modules they stand on) pulls in neither FastAPI nor
     Starlette — not even indirectly."""
     modules = [f"tableturn.services.{p.stem}" for p in sorted((PKG / "services").glob("*.py")) if p.stem != "__init__"]
-    modules += ["tableturn.errors", "tableturn.settings", "tableturn.schemas", "tableturn.models", "tableturn.clock",
-                "tableturn.ids", "tableturn.db"]
-    code = ("import importlib, sys\n"
-            f"for m in {modules!r}: importlib.import_module(m)\n"
-            "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('fastapi', 'starlette'))\n"
-            "print(bad); sys.exit(1 if bad else 0)\n")
+    modules += [
+        "tableturn.errors",
+        "tableturn.settings",
+        "tableturn.schemas",
+        "tableturn.models",
+        "tableturn.clock",
+        "tableturn.ids",
+        "tableturn.db",
+        "tableturn.security",
+    ]
+    code = (
+        "import importlib, sys\n"
+        f"for m in {modules!r}: importlib.import_module(m)\n"
+        "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('fastapi', 'starlette'))\n"
+        "print(bad); sys.exit(1 if bad else 0)\n"
+    )
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stdout + done.stderr
 

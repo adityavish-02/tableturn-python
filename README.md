@@ -24,14 +24,14 @@ The two commands:
 
 ```bash
 docker build -t tableturn .
-docker run -p 8080:8080 tableturn
+docker run -p 8001:8001 tableturn
 ```
 
 For the till PC, run it with the database on a named volume and the settings from the env-file — copy
 `.env.example` to `.env` first:
 
 ```bash
-docker run -d --name tableturn -p 8080:8080 -v tableturn-data:/data --env-file .env tableturn
+docker run -d --name tableturn -p 8001:8001 -v tableturn-data:/data --env-file .env tableturn
 ```
 
 The image starts the app with
@@ -40,10 +40,10 @@ The image starts the app with
 CMD ["sh", "-c", "python -m uvicorn tableturn.app:app --host $HOST --port $PORT"]
 ```
 
-so `HOST` and `PORT` come from the environment: the image sets `HOST=0.0.0.0` and `PORT=8080`, and the env-file can
+so `HOST` and `PORT` come from the environment: the image sets `HOST=0.0.0.0` and `PORT=8001`, and the env-file can
 change them without a rebuild. `DATABASE_URL` is not baked into the image; the env-file points it at the volume.
 
-Open `http://<till-pc-ip>:8080/` from the kitchen screen — the floor, the waitlist, one party, the rule book, the API
+Open `http://<till-pc-ip>:8001/` from the kitchen screen — the floor, the waitlist, one party, the rule book, the API
 and the runtime, with a walkthrough. Docs at `/docs`, health at `/healthz`, logs with
 `docker logs -f tableturn`.
 
@@ -58,7 +58,7 @@ SMALL_PARTY_UPGRADE=when_nobody_larger_waits     # never | when_nobody_larger_wa
 SEED_DIR=seed
 
 HOST=0.0.0.0
-PORT=8080
+PORT=8001
 ```
 
 ## Verified on this build
@@ -89,24 +89,24 @@ volume and a copy of `.env.example` as the env-file:
 
 ```bash
 python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
-python -m uvicorn tableturn.app:app --host 127.0.0.1 --port 8080
+python -m uvicorn tableturn.app:app --host 127.0.0.1 --port 8001
 python -m pytest            # each test on its own SQLite file with a clock it controls
 ```
 
 ## One party, door to bill
 
 ```bash
-curl -s -X POST http://localhost:8080/waitlist -H 'content-type: application/json' -d '{"name":"Kulkarni","covers":6,"phone":"+919876543210"}'
+curl -s -X POST http://localhost:8001/waitlist -H 'content-type: application/json' -d '{"name":"Kulkarni","covers":6,"phone":"+919876543210"}'
 # {"party_id":"W001","name":"Kulkarni","covers":6,"position":1,"joined_at":"…","quoted_minutes":40,"quoted_at":"…"}   ← the quote
-curl -s http://localhost:8080/parties/W001
+curl -s http://localhost:8001/parties/W001
 # state waiting, quoted 40, the joined and quoted events
-curl -s -X POST http://localhost:8080/seatings -H 'content-type: application/json' -d '{"party_id":"W001","table":"T20"}'
+curl -s -X POST http://localhost:8001/seatings -H 'content-type: application/json' -d '{"party_id":"W001","table":"T20"}'
 # {"seating_id":"S001","party_id":"W001","table":"T20","seated_at":"…","waited_minutes":47}             ← the real wait
-curl -s -X POST http://localhost:8080/seatings/S001/leave
+curl -s -X POST http://localhost:8001/seatings/S001/leave
 # the table shows uncleared until Joseph wipes it
-curl -s -X POST http://localhost:8080/seatings/S001/clear
+curl -s -X POST http://localhost:8001/seatings/S001/clear
 # {"seating_id":"S001","table":"T20","turn_minutes":83,"cleared_at":"…"}
-curl -s http://localhost:8080/parties/W001
+curl -s http://localhost:8001/parties/W001
 # cleared; events joined → quoted → seated → left → cleared
 ```
 
@@ -144,3 +144,14 @@ seat a two at a four-top while a four is waiting → 409 overtaking with `must_s
 
 Built by Aditya Kumar Vishwakarma on [LearnTube Guided Projects](https://guidedprojects.learntube.ai).
 <!-- learntube:end -->
+
+---
+
+## Full-Stack & Production Enhancements
+
+- **Live API & Swagger Docs**: [https://tableturn-api-u0ck.onrender.com/docs](https://tableturn-api-u0ck.onrender.com/docs) (`/health`, `/ready`, `/metrics`). *(Note: Free-tier Render instances sleep after ~15 min idle and take 30–60s to wake.)*
+- **PostgreSQL & Migrations**: Supports local SQLite (`sqlite:///./tableturn.db`) and Neon/Render PostgreSQL via `DATABASE_URL` (`normalize_database_url` handles `postgres://` / `postgresql://` + `sslmode=require`), Alembic migrations (`python -m tableturn.start`), and append-only `events` triggers tested on both SQLite and PostgreSQL.
+- **Auth, RBAC & Hardening**: Argon2id password hashing, HS256 JWT access/refresh tokens (`/auth/login`, `/auth/refresh`, `/auth/me`, `/users`), `OpsUserDep`/`ManagerUserDep` route protection, sliding-window rate limits on `/auth/*` and `/guest/*`, strict `CORS_ORIGINS` allow-list, structured JSON logs with `X-Request-ID`, and optimistic concurrency locking (`DiningTable.version`, `Party.version`).
+- **Real-Time Sync (SSE)**: Post-commit in-memory `RealtimeBroker` powering `GET /stream/staff` and code-scoped `GET /stream/guest/{guest_code}` (`Last-Event-ID` catch-up replay + 15s heartbeats).
+- **Quality & Coverage**: Ruff + Mypy clean; **`112` passed (`96%` coverage; `98%` on `routers/stream.py`)**, `pip-audit` `0` vulnerabilities. See `../docs/DEPLOYMENT.md` for deployment steps and env variables.
+
