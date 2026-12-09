@@ -173,8 +173,12 @@ def test_alembic_upgrade_creates_schema_and_sqlite_triggers(tmp_path):
 
 
 def test_postgres_url_normalization_and_trigger_ddl():
-    assert normalize_database_url("postgres://u:p@host:5432/db") == "postgresql+psycopg://u:p@host:5432/db"
-    assert normalize_database_url("postgresql://u:p@host:5432/db") == "postgresql+psycopg://u:p@host:5432/db"
+    assert normalize_database_url("postgres://u:p@host:5432/db") == "postgresql+psycopg://u:p@host:5432/db?sslmode=require"
+    assert (
+        normalize_database_url("postgresql://u:p@ep-x.aws.neon.tech/neondb?sslmode=require")
+        == "postgresql+psycopg://u:p@ep-x.aws.neon.tech/neondb?sslmode=require"
+    )
+    assert normalize_database_url("postgresql://u:p@localhost:5432/db") == "postgresql+psycopg://u:p@localhost:5432/db"
     joined = "\n".join(POSTGRES_EVENT_TRIGGERS)
     assert "prevent_events_mutation()" in joined
     assert "BEFORE UPDATE ON events" in joined

@@ -6,3 +6,5 @@ __pycache__/
 htmlcov/
 *.db
 .env
+DEMO_CREDENTIALS.local.txt
+*.local.txt
