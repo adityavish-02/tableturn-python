@@ -144,3 +144,14 @@ seat a two at a four-top while a four is waiting → 409 overtaking with `must_s
 
 Built by Aditya Kumar Vishwakarma on [LearnTube Guided Projects](https://guidedprojects.learntube.ai).
 <!-- learntube:end -->
+
+---
+
+## Full-Stack & Production Enhancements
+
+- **Live API & Swagger Docs**: [https://tableturn-api-u0ck.onrender.com/docs](https://tableturn-api-u0ck.onrender.com/docs) (`/health`, `/ready`, `/metrics`). *(Note: Free-tier Render instances sleep after ~15 min idle and take 30–60s to wake.)*
+- **PostgreSQL & Migrations**: Supports local SQLite (`sqlite:///./tableturn.db`) and Neon/Render PostgreSQL via `DATABASE_URL` (`normalize_database_url` handles `postgres://` / `postgresql://` + `sslmode=require`), Alembic migrations (`python -m tableturn.start`), and append-only `events` triggers tested on both SQLite and PostgreSQL.
+- **Auth, RBAC & Hardening**: Argon2id password hashing, HS256 JWT access/refresh tokens (`/auth/login`, `/auth/refresh`, `/auth/me`, `/users`), `OpsUserDep`/`ManagerUserDep` route protection, sliding-window rate limits on `/auth/*` and `/guest/*`, strict `CORS_ORIGINS` allow-list, structured JSON logs with `X-Request-ID`, and optimistic concurrency locking (`DiningTable.version`, `Party.version`).
+- **Real-Time Sync (SSE)**: Post-commit in-memory `RealtimeBroker` powering `GET /stream/staff` and code-scoped `GET /stream/guest/{guest_code}` (`Last-Event-ID` catch-up replay + 15s heartbeats).
+- **Quality & Coverage**: Ruff + Mypy clean; **`112` passed (`96%` coverage; `98%` on `routers/stream.py`)**, `pip-audit` `0` vulnerabilities. See `../docs/DEPLOYMENT.md` for deployment steps and env variables.
+
