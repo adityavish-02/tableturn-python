@@ -23,15 +23,15 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     log_level: str = "INFO"
 
-    jwt_secret_key: str = "dev-insecure-change-me-in-production-tableturn-2026"
+    jwt_secret_key: str | None = None
     jwt_access_ttl_minutes: int = Field(default=30, ge=1, le=1440)
     jwt_refresh_ttl_minutes: int = Field(default=1440, ge=5, le=43200)
     rate_limit_per_minute: int = Field(default=60, ge=1, le=10000)
 
     seed_demo_users: bool = True
-    demo_host_password: str = "meera-demo-pass"
-    demo_staff_password: str = "joseph-demo-pass"
-    demo_manager_password: str = "ravi-demo-pass"
+    demo_host_password: str | None = None
+    demo_staff_password: str | None = None
+    demo_manager_password: str | None = None
 
     @property
     def cors_origin_list(self) -> list[str]:

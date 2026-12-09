@@ -1,5 +1,6 @@
 """Every test gets its own SQLite file, a fixed clock it can move, seeded demo users, and authenticated clients."""
 
+import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,6 +14,10 @@ from tableturn.settings import Settings
 
 ROOT = Path(__file__).resolve().parent.parent
 T0 = datetime(2026, 9, 27, 19, 10, tzinfo=UTC)
+_TEST_JWT_SECRET = secrets.token_hex(32)
+_TEST_PW_HOST = f"test-host-{secrets.token_hex(6)}"
+_TEST_PW_STAFF = f"test-staff-{secrets.token_hex(6)}"
+_TEST_PW_MGR = f"test-mgr-{secrets.token_hex(6)}"
 
 
 def make_settings(tmp_path: Path, **overrides) -> Settings:
@@ -24,6 +29,10 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
         "default_quote_minutes": 40,
         "small_party_upgrade": "when_nobody_larger_waits",
         "rate_limit_per_minute": 1000,
+        "jwt_secret_key": _TEST_JWT_SECRET,
+        "demo_host_password": _TEST_PW_HOST,
+        "demo_staff_password": _TEST_PW_STAFF,
+        "demo_manager_password": _TEST_PW_MGR,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)

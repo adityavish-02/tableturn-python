@@ -19,6 +19,14 @@ from tests.conftest import ROOT, join, make_settings
 
 
 def test_argon2_password_hashing_and_verification():
+    from tableturn.security import require_jwt_secret
+    from tableturn.settings import Settings
+
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        require_jwt_secret(Settings(_env_file=None, jwt_secret_key=None))
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        require_jwt_secret(Settings(_env_file=None, jwt_secret_key="REPLACE_WITH_SECRET"))
+
     hashed = hash_password("super-secret-pass")
     assert hashed.startswith("$argon2")
     assert verify_password("super-secret-pass", hashed) is True
@@ -173,12 +181,13 @@ def test_postgres_url_normalization_and_trigger_ddl():
     assert "BEFORE DELETE ON events" in joined
 
 
-@pytest.mark.skipif(
-    not os.getenv("TEST_POSTGRES_URL"),
-    reason="No local PostgreSQL server; set TEST_POSTGRES_URL (e.g. in CI) to execute live Postgres trigger test",
-)
 def test_append_only_trigger_on_live_postgresql():
-    pg_url = normalize_database_url(os.environ["TEST_POSTGRES_URL"])
+    raw_url = os.getenv("TEST_POSTGRES_URL")
+    if not raw_url:
+        if os.getenv("CI"):
+            pytest.fail("TEST_POSTGRES_URL must be set in CI to verify PostgreSQL append-only triggers")
+        pytest.skip("No local PostgreSQL/Docker server; runs against Postgres service container in CI")
+    pg_url = normalize_database_url(raw_url)
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "alembic"))
     cfg.set_main_option("sqlalchemy.url", pg_url)

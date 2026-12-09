@@ -23,7 +23,15 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+def require_jwt_secret(settings: Settings) -> str:
+    secret = (settings.jwt_secret_key or "").strip()
+    if not secret or secret.startswith(("REPLACE_WITH_", "replace-with-")):
+        raise RuntimeError("JWT_SECRET_KEY environment variable must be set to a non-placeholder secret")
+    return secret
+
+
 def _create_token(user_id: int, username: str, role: str, token_type: str, ttl_minutes: int, settings: Settings) -> str:
+    secret = require_jwt_secret(settings)
     now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),
@@ -33,7 +41,7 @@ def _create_token(user_id: int, username: str, role: str, token_type: str, ttl_m
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=ttl_minutes)).timestamp()),
     }
-    return jwt.encode(payload, settings.jwt_secret_key, algorithm="HS256")
+    return jwt.encode(payload, secret, algorithm="HS256")
 
 
 def create_access_token(user_id: int, username: str, role: str, settings: Settings) -> str:
@@ -46,7 +54,11 @@ def create_refresh_token(user_id: int, username: str, role: str, settings: Setti
 
 def decode_token(token: str, settings: Settings, expected_type: str = "access") -> dict:
     try:
-        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=["HS256"])
+        secret = require_jwt_secret(settings)
+    except RuntimeError as exc:
+        raise Unauthorized("Authentication is not configured") from exc
+    try:
+        payload = jwt.decode(token, secret, algorithms=["HS256"])
     except jwt.PyJWTError as exc:
         raise Unauthorized("Invalid or expired authentication token") from exc
     if payload.get("type") != expected_type:

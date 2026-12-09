@@ -40,11 +40,16 @@ def test_log_lines_carry_public_ids_never_database_integers(client, caplog):
 
 
 def test_settings_come_from_an_env_file(tmp_path, clock, caplog):
+    import secrets
+
     env = tmp_path / ".env"
     db = (tmp_path / "env.db").as_posix()
+    host_pw = f"env-pw-{secrets.token_hex(6)}"
+    jwt_sec = secrets.token_hex(32)
     env.write_text(
         f"DATABASE_URL=sqlite:///{db}\nDEFAULT_QUOTE_MINUTES=30\nSMALL_PARTY_UPGRADE=never\n"
-        f"SEED_DIR={ROOT / 'seed'}\nHOST=127.0.0.1\nPORT=9090\n",
+        f"SEED_DIR={ROOT / 'seed'}\nHOST=127.0.0.1\nPORT=9090\n"
+        f"JWT_SECRET_KEY={jwt_sec}\nDEMO_HOST_PASSWORD={host_pw}\n",
         encoding="utf-8",
     )
     settings = Settings(_env_file=env)

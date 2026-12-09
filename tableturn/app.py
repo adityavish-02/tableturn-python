@@ -21,6 +21,7 @@ from .handlers import INTERNAL_RESPONSE, VALIDATION_RESPONSE, install_handlers
 from .logging_config import configure_logging, request_id_var
 from .routers import analytics, auth, events, guest, parties, seatings, stream, tables, waitlist
 from .routers import settings as settings_router
+from .security import require_jwt_secret
 from .services.seed import seed
 from .settings import Settings
 
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        require_jwt_secret(settings)
         init_db(engine)
         with app.state.sessionmaker() as session:
             seed(session, settings.seed_dir, settings)
